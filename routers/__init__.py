@@ -1,0 +1,15 @@
+"""FastAPI API Routers for F1 Points Application."""
+
+from routers.standings import router as standings_router
+from routers.head_to_head import router as head_to_head_router
+from routers.races import router as races_router
+from routers.simulation import router as simulation_router
+from routers.chat import router as chat_router
+
+__all__ = [
+    "standings_router",
+    "head_to_head_router",
+    "races_router",
+    "simulation_router",
+    "chat_router",
+]
