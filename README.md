@@ -153,8 +153,8 @@ F1_points_application/
 ├── mcp_server.py                # FastMCP server: tools, resources, prompts for AI assistants
 ├── season_simulator.py          # Wikipedia RAG + Ollama + scraping + PDF report
 ├── adjusted_points.py           # Standalone CLI: re-score a season, write adjusted_results.csv
-├── ruff.toml                    # Lint config (F + E), enforced by CI
-├── .github/workflows/ci.yml     # Lint + tests on every push
+├── ruff.toml                    # Lint config (F + E)
+├── .github/workflows/maintenance.yml # Scheduled weekly dependency audit
 ├── scripts/
 │   ├── fetch_data.py            # Verify / fetch / regenerate the datasets
 │   ├── seed_mysql.py            # CSV -> MySQL seeder (idempotent)
@@ -471,13 +471,11 @@ ruff check .                           # config in ruff.toml
 pytest                                 # ~2 min; scores whole eras of results.csv
 ```
 
-These are exactly the three commands CI runs — see
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml), which fires on every push
-and pull request. There is deliberately no MySQL
-service in CI: `load_data()` falls back to the seed CSVs when the database is
-unreachable, and that fallback is the path a fresh clone actually takes, so
-testing against it is testing what people run. A second job imports `main` with
-no `.env` and no database to catch import-time configuration breakage.
+There is deliberately no MySQL service required for running tests: `load_data()`
+falls back to the seed CSVs when the database is unreachable, and that fallback
+is the path a fresh clone actually takes, so testing against it is testing what
+people run. You can also import `main` directly with no `.env` and no database
+to verify that the application boots cleanly.
 
 ### Using the app
 
@@ -687,48 +685,47 @@ season-report feature.
 
 ## Deployment
 
-[`.github/workflows/cd.yml`](.github/workflows/cd.yml) deploys the
-[`Dockerfile`](Dockerfile) to [Cloud Run](https://cloud.google.com/run)
-whenever [`ci.yml`](.github/workflows/ci.yml) finishes successfully on `main`
-— never on a failing commit. The container runs with no `DATABASE_URL`, the
-same seed-CSV fallback path CI tests, so there is no Cloud SQL instance to
+Deploy the [`Dockerfile`](Dockerfile) to [Cloud Run](https://cloud.google.com/run)
+using the Google Cloud SDK (`gcloud`) and Docker. The container runs with no `DATABASE_URL`,
+the same seed-CSV fallback path tested locally, so there is no Cloud SQL instance to
 provision or pay for. `--min-instances=0` scales to zero between requests
 (free at low traffic) and `--max-instances=2` caps the ceiling so a traffic
 spike can't run past the free tier unnoticed.
 
-One-time setup, before the workflow will run:
+Deployment steps:
 
-1. Create (or pick) a GCP project and enable billing — required by Cloud Run
-   even though usage stays free at this app's traffic. Enable the Cloud Run
-   and Artifact Registry APIs.
-2. Create the Artifact Registry repository the workflow pushes to:
+1. Create (or pick) a GCP project and enable billing. Enable the Cloud Run
+   and Artifact Registry APIs:
+   ```bash
+   gcloud services enable run.googleapis.com artifactregistry.googleapis.com
+   ```
+2. Create the Artifact Registry repository to hold the container images:
    ```bash
    gcloud artifacts repositories create f1-points \
      --repository-format=docker --location=<GCP_REGION>
    ```
-3. Create a deploy service account and key:
+3. Authenticate Docker with Artifact Registry:
    ```bash
-   gcloud iam service-accounts create f1-points-deployer
-   gcloud projects add-iam-policy-binding <GCP_PROJECT_ID> \
-     --member="serviceAccount:f1-points-deployer@<GCP_PROJECT_ID>.iam.gserviceaccount.com" \
-     --role="roles/run.admin"
-   gcloud projects add-iam-policy-binding <GCP_PROJECT_ID> \
-     --member="serviceAccount:f1-points-deployer@<GCP_PROJECT_ID>.iam.gserviceaccount.com" \
-     --role="roles/artifactregistry.writer"
-   gcloud projects add-iam-policy-binding <GCP_PROJECT_ID> \
-     --member="serviceAccount:f1-points-deployer@<GCP_PROJECT_ID>.iam.gserviceaccount.com" \
-     --role="roles/iam.serviceAccountUser"
-   gcloud iam service-accounts keys create key.json \
-     --iam-account=f1-points-deployer@<GCP_PROJECT_ID>.iam.gserviceaccount.com
+   gcloud auth configure-docker <GCP_REGION>-docker.pkg.dev --quiet
    ```
-4. In the GitHub repo settings (Settings → Secrets and variables → Actions):
-   - Secret `GCP_SA_KEY` — the full contents of `key.json`. Delete the local
-     file after pasting it in.
-   - Variable `GCP_PROJECT_ID` — the GCP project ID.
-   - Variable `GCP_REGION` — e.g. `us-central1`.
-
-After that, every push to `main` that passes CI deploys automatically; no
-further manual steps.
+4. Build and push the container image:
+   ```bash
+   docker build -t <GCP_REGION>-docker.pkg.dev/<GCP_PROJECT_ID>/f1-points/app:latest .
+   docker push <GCP_REGION>-docker.pkg.dev/<GCP_PROJECT_ID>/f1-points/app:latest
+   ```
+5. Deploy to Cloud Run:
+   ```bash
+   gcloud run deploy f1-points-calculator \
+     --image=<GCP_REGION>-docker.pkg.dev/<GCP_PROJECT_ID>/f1-points/app:latest \
+     --region=<GCP_REGION> \
+     --allow-unauthenticated \
+     --min-instances=0 \
+     --max-instances=2 \
+     --memory=512Mi \
+     --cpu=1 \
+     --timeout=60s \
+     --concurrency=40
+   ```
 
 ---
 

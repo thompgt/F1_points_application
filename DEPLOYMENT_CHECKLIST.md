@@ -98,9 +98,9 @@ FastMCP SSE server mounted at /mcp (SSE: /mcp/sse, messages: /mcp/messages)
 
 ---
 
-## 5. Automated Cloud Run Deployment (GitHub Actions)
+## 5. Manual Cloud Run Deployment (gcloud CLI & Docker)
 
-Continuous deployment is handled by `.github/workflows/cd.yml` whenever code is pushed to `main` and passes all tests in `ci.yml`.
+Build and deploy directly using Docker and the Google Cloud SDK:
 
 ### A. Create the Artifact Registry Repository
 ```bash
@@ -110,40 +110,16 @@ gcloud artifacts repositories create f1-points \
   --description="F1 Points Application Docker images"
 ```
 
-### B. Create Deployer Service Account & Assign Roles
+### B. Configure Docker Authentication
 ```bash
-# Create service account for GitHub Actions deployment
-gcloud iam service-accounts create f1-points-deployer \
-  --description="Service account for GitHub Actions Cloud Run deployments"
-
-# Assign Cloud Run Admin role
-gcloud projects add-iam-policy-binding <YOUR_GCP_PROJECT_ID> \
-  --member="serviceAccount:f1-points-deployer@<YOUR_GCP_PROJECT_ID>.iam.gserviceaccount.com" \
-  --role="roles/run.admin"
-
-# Assign Artifact Registry Writer role
-gcloud projects add-iam-policy-binding <YOUR_GCP_PROJECT_ID> \
-  --member="serviceAccount:f1-points-deployer@<YOUR_GCP_PROJECT_ID>.iam.gserviceaccount.com" \
-  --role="roles/artifactregistry.writer"
-
-# Assign Service Account User role
-gcloud projects add-iam-policy-binding <YOUR_GCP_PROJECT_ID> \
-  --member="serviceAccount:f1-points-deployer@<YOUR_GCP_PROJECT_ID>.iam.gserviceaccount.com" \
-  --role="roles/iam.serviceAccountUser"
-
-# Generate JSON key file for GitHub Actions secret
-gcloud iam service-accounts keys create key.json \
-  --iam-account=f1-points-deployer@<YOUR_GCP_PROJECT_ID>.iam.gserviceaccount.com
+gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
 ```
 
-### C. Configure GitHub Secrets & Variables
-In your GitHub repository under **Settings → Secrets and variables → Actions**:
-
-* **Repository Secret**:
-  * `GCP_SA_KEY`: The full contents of `key.json`. *(Delete the local `key.json` file immediately after pasting)*
-* **Repository Variables**:
-  * `GCP_PROJECT_ID`: Your GCP project ID.
-  * `GCP_REGION`: Target region (e.g. `us-central1`).
+### C. Build and Push Container Image
+```bash
+docker build -t us-central1-docker.pkg.dev/<YOUR_GCP_PROJECT_ID>/f1-points/app:latest .
+docker push us-central1-docker.pkg.dev/<YOUR_GCP_PROJECT_ID>/f1-points/app:latest
+```
 
 ### D. Grant Cloud Run Access to BigQuery & GCS
 Cloud Run instances execute using the default Compute Engine service account (`<PROJECT_NUMBER>-compute@developer.gserviceaccount.com`). Grant it permissions to query BigQuery and write/read from GCS:
@@ -163,6 +139,21 @@ gcloud storage buckets add-iam-policy-binding gs://<YOUR_UNIQUE_BUCKET_NAME> \
   --member="serviceAccount:<PROJECT_NUMBER>-compute@developer.gserviceaccount.com" \
   --role="roles/storage.objectAdmin"
 ```
+
+### E. Deploy to Cloud Run
+```bash
+gcloud run deploy f1-points-calculator \
+  --image=us-central1-docker.pkg.dev/<YOUR_GCP_PROJECT_ID>/f1-points/app:latest \
+  --region=us-central1 \
+  --allow-unauthenticated \
+  --min-instances=0 \
+  --max-instances=2 \
+  --memory=512Mi \
+  --cpu=1 \
+  --timeout=60s \
+  --concurrency=40
+```
+
 
 ---
 

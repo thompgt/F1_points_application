@@ -12,7 +12,7 @@ The Formula 1 Points Application is designed as a cloud-native, serverless analy
 - **Durable Object Storage**: Overcomes ephemeral serverless container storage with **Google Cloud Storage (GCS)**, retaining generated PDF season reports and serving them via time-limited v4 Signed URLs.
 - **Serverless Compute**: Runs containerized FastAPI and FastMCP endpoints on **Cloud Run**, scaling to zero when idle and rapidly handling traffic spikes.
 - **Next-Gen AI Summaries**: Leverages **Vertex AI (Gemini 2.0 Flash)** to generate season narrative analyses in ~1.5 seconds instead of ~45 seconds on local GPUs.
-- **Automated CI/CD**: Builds and tags container images via **Artifact Registry** and **Cloud Build** / GitHub Actions.
+- **Container Packaging**: Builds and stores container images via **Google Cloud Artifact Registry** for deployment to **Cloud Run**.
 
 ---
 
@@ -120,7 +120,7 @@ In cloud serverless environments such as Cloud Run, container filesystems are **
 
 ### 3.3. Google Cloud Run (Serverless Application Runtime)
 
-**Source Code Reference**: [`Dockerfile`](Dockerfile), [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)
+**Source Code Reference**: [`Dockerfile`](Dockerfile)
 
 #### Role & Capabilities:
 Cloud Run hosts the containerized FastAPI web application and FastMCP protocol endpoints.
@@ -150,19 +150,15 @@ Cloud Run hosts the containerized FastAPI web application and FastMCP protocol e
 
 ---
 
-### 3.5. Artifact Registry & Cloud Build (CI/CD Pipeline)
+### 3.5. Artifact Registry (Container Storage)
 
-**Source Code Reference**: [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)
+**Source Code Reference**: [`Dockerfile`](Dockerfile)
 
 #### Role & Capabilities:
 1. **Secure Container Registry**:
    Docker images built from the repository are stored in Google Cloud Artifact Registry (`<region>-docker.pkg.dev/<project>/<repo>`).
-2. **Automated Continuous Deployment**:
-   Pushing to the `main` branch triggers GitHub Actions or Cloud Build to:
-   - Run unit and integration tests (`pytest`).
-   - Authenticate to GCP using Workload Identity Federation (no long-lived keys).
-   - Build and push the container image.
-   - Deploy the new revision to Cloud Run with zero downtime.
+2. **Deployment Ready**:
+   Images tagged and pushed to Artifact Registry can be deployed directly to Cloud Run revisions with zero downtime.
 
 ---
 
@@ -181,7 +177,7 @@ The application follows the **Principle of Least Privilege (PoLP)**. Below are t
 ### Authentication Strategies:
 - **Local Development**: Application Default Credentials (ADC) via `gcloud auth application-default login`. The Google Cloud client libraries automatically pick up these credentials without needing JSON key files.
 - **Production (Cloud Run)**: The Cloud Run runtime Service Account automatically inherits assigned IAM roles without any credentials stored in the codebase or environment variables.
-- **GitHub Actions (CI/CD)**: Uses **Workload Identity Federation (WIF)** to exchange GitHub OpenID Connect (OIDC) tokens for temporary GCP access tokens, eliminating long-lived service account JSON keys.
+- **Deployment Authentication**: Deployments authenticate via the Google Cloud SDK (`gcloud auth configure-docker` and `gcloud run deploy`) or dedicated service account keys with least privilege.
 
 ---
 

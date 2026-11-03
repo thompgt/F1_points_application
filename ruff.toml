@@ -1,4 +1,4 @@
-# Lint configuration, enforced by .github/workflows/ci.yml.
+# Lint configuration.
 #
 # Deliberately narrow: pyflakes (F) plus pycodestyle errors (E). The point is to
 # catch the things that are actually bugs -- undefined names, unused imports that
