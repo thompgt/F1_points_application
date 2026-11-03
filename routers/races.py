@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+from typing import Tuple
 import pandas as pd
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+
 from validators import RaceResultsRequest
 from middleware import get_logger
+from dependencies import get_db_session, get_f1_data
+from db import Race, store_races
 
 logger = get_logger("f1_calculator.races")
 router = APIRouter(tags=["Races"])
@@ -13,24 +18,23 @@ router = APIRouter(tags=["Races"])
 
 @router.get("/api/races")
 async def get_races(
-    season: int = Query(..., ge=1950, le=2030, description="Season year to get races for")
+    season: int = Query(..., ge=1950, le=2030, description="Season year to get races for"),
+    db: Session = Depends(get_db_session),
+    data: Tuple[pd.DataFrame, ...] = Depends(get_f1_data),
 ):
     """Get all races for a specific season."""
-    from main import load_data
     try:
-        from db import Race, store_races, SessionLocal
-        _, races_csv, _, _, _, _ = load_data()
-        with SessionLocal() as db:
-            race_list = [
-                {
-                    "raceId": r.raceId,
-                    "name": r.name,
-                    "year": r.year,
-                    "round": r.round,
-                    "date": r.date,
-                    "circuitId": r.circuitId
-                } for r in db.query(Race).filter_by(year=season).order_by(Race.round).all()
-            ]
+        _, races_csv, _, _, _, _ = data
+        race_list = [
+            {
+                "raceId": r.raceId,
+                "name": r.name,
+                "year": r.year,
+                "round": r.round,
+                "date": r.date,
+                "circuitId": r.circuitId
+            } for r in db.query(Race).filter_by(year=season).order_by(Race.round).all()
+        ]
         if race_list:
             return {"races": race_list}
         # Fallback to CSV
@@ -58,65 +62,88 @@ async def get_races(
 
 
 @router.post("/api/race-results")
-async def get_race_results(request: RaceResultsRequest):
+async def get_race_results(
+    request: RaceResultsRequest,
+    data: Tuple[pd.DataFrame, ...] = Depends(get_f1_data),
+):
     """Get detailed results for a specific race."""
-    from main import load_data
     try:
-        results, races, drivers, _, constructors, _ = load_data()
+        results, races, drivers, _, constructors, _ = data
         
         if request.race_id:
             race = races[races['raceId'] == request.race_id]
             if race.empty:
                 raise HTTPException(status_code=404, detail=f"Race ID {request.race_id} not found")
-            race_id = int(request.race_id)
+            race_id = request.race_id
+            race_name = race.iloc[0]['name']
+            race_year = int(race.iloc[0]['year'])
+            race_round = int(race.iloc[0]['round'])
         else:
-            season_races = races[races['year'] == request.season_year]
-            if season_races.empty:
-                raise HTTPException(status_code=404, detail=f"No races found for season {request.season_year}")
-            
-            race = season_races[season_races['round'] == request.race_number]
-            if race.empty:
-                raise HTTPException(status_code=404, detail=f"Race {request.race_number} not found in season {request.season_year}")
-            
-            race_id = int(race.iloc[0]['raceId'])
+            matching_races = races[(races['year'] == request.season) & (races['round'] == request.round)]
+            if matching_races.empty:
+                raise HTTPException(status_code=404, detail=f"Race not found for season {request.season}, round {request.round}")
+            race_id = int(matching_races.iloc[0]['raceId'])
+            race_name = matching_races.iloc[0]['name']
+            race_year = request.season
+            race_round = request.round
         
         race_results = results[results['raceId'] == race_id].copy()
-        
         if race_results.empty:
-            return {"results": [], "race_name": race.iloc[0].get('name', ''), "round": request.race_number}
+            return {
+                "race": {
+                    "raceId": race_id,
+                    "name": race_name,
+                    "year": race_year,
+                    "round": race_round
+                },
+                "results": []
+            }
         
         race_results = pd.merge(
             race_results,
-            drivers[['driverId', 'forename', 'surname']],
+            drivers[['driverId', 'forename', 'surname', 'code', 'number']],
             on='driverId',
             how='left'
         )
         race_results = pd.merge(
             race_results,
-            constructors[['constructorId', 'name']].rename(columns={'name': 'constructor'}),
+            constructors[['constructorId', 'name']],
             on='constructorId',
-            how='left'
+            how='left',
+            suffixes=('', '_constructor')
         )
         
+        race_results['positionOrder'] = pd.to_numeric(race_results['positionOrder'], errors='coerce')
         race_results = race_results.sort_values('positionOrder')
         
         formatted_results = []
-        for _, result in race_results.iterrows():
+        for _, row in race_results.iterrows():
             formatted_results.append({
-                "position": int(result['positionOrder']),
-                "driver": f"{result.get('forename', '')} {result.get('surname', '')}".strip(),
-                "constructor": result.get('constructor', 'Unknown'),
-                "points": float(result.get('points', 0)),
-                "grid": int(result['grid']) if pd.notna(result.get('grid')) else None,
-                "laps": int(result['laps']) if pd.notna(result.get('laps')) else None,
-                "status": result.get('status', 'Finished'),
-                "time": result.get('time', None) if pd.notna(result.get('time')) else None
+                "position": int(row['positionOrder']) if pd.notna(row['positionOrder']) else None,
+                "positionText": str(row.get('positionText', '')),
+                "driver": {
+                    "driverId": int(row['driverId']),
+                    "name": f"{row.get('forename', '')} {row.get('surname', '')}".strip(),
+                    "code": str(row.get('code', '')) if pd.notna(row.get('code')) else None,
+                    "number": int(row['number']) if pd.notna(row.get('number')) and str(row.get('number')).isdigit() else None
+                },
+                "constructor": {
+                    "constructorId": int(row['constructorId']),
+                    "name": str(row.get('name_constructor', ''))
+                },
+                "grid": int(row['grid']) if pd.notna(row.get('grid')) else None,
+                "laps": int(row['laps']) if pd.notna(row.get('laps')) else None,
+                "status": str(row.get('statusId', '')),
+                "points": float(row.get('points', 0))
             })
         
         return {
-            "race_name": race.iloc[0].get('name', ''),
-            "round": int(race.iloc[0].get('round', 0)),
-            "date": str(race.iloc[0].get('date', '')),
+            "race": {
+                "raceId": race_id,
+                "name": race_name,
+                "year": race_year,
+                "round": race_round
+            },
             "results": formatted_results
         }
     except HTTPException:
@@ -127,11 +154,13 @@ async def get_race_results(request: RaceResultsRequest):
 
 
 @router.get('/api/race/{race_id}')
-async def api_race_detail(race_id: int):
+async def api_race_detail(
+    race_id: int,
+    data: Tuple[pd.DataFrame, ...] = Depends(get_f1_data),
+):
     """Get complete classification and sector metadata for a single race ID."""
-    from main import load_data
     try:
-        results, races, drivers, _, constructors, _ = load_data()
+        results, races, drivers, _, constructors, _ = data
         race_row = races[races['raceId'] == race_id]
         if race_row.empty:
             raise HTTPException(status_code=404, detail='Race not found')

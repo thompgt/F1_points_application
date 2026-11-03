@@ -4,16 +4,21 @@ from __future__ import annotations
 
 import os
 import re
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from validators import ChatRequest
 import mcp_server
 import cloud_llm
+from cloud_llm import CloudLLMService
+from dependencies import get_cloud_llm_service
 
 router = APIRouter(tags=["AI Chat & LLM"])
 
 
 @router.post("/api/chat")
-async def chat_assistant_endpoint(request: ChatRequest):
+async def chat_assistant_endpoint(
+    request: ChatRequest,
+    llm: CloudLLMService = Depends(get_cloud_llm_service),
+):
     """In-browser AI chat assistant powered by the FastMCP analytics engine."""
     msg = request.message.strip()
     msg_lower = msg.lower()
@@ -170,7 +175,7 @@ async def chat_assistant_endpoint(request: ChatRequest):
                 f"Provide a concise, engaging 2-paragraph commentary highlighting the championship outcome and historical context. "
                 f"Keep the markdown table or bullet summary intact."
             )
-            llm_res = cloud_llm.generate_ai_text(
+            llm_res = llm.generate(
                 prompt=llm_prompt,
                 system_instruction="You are an expert Formula 1 racing analyst.",
                 timeout=4.5
@@ -198,6 +203,7 @@ async def chat_assistant_endpoint(request: ChatRequest):
 
 
 @router.get("/api/llm/status")
-async def get_llm_status():
+async def get_llm_status(llm: CloudLLMService = Depends(get_cloud_llm_service)):
     """Test LLM connectivity and report active Cloud / Local LLM provider status."""
-    return cloud_llm.test_llm_status()
+    return llm.test_connection()
+

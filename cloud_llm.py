@@ -311,3 +311,22 @@ def test_llm_status() -> Dict[str, Any]:
             "ollama_base_url": os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"),
         }
     }
+
+
+class CloudLLMService:
+    """Service wrapper for interacting with configured Cloud / Local LLMs."""
+
+    def generate(self, prompt: str, system_instruction: Optional[str] = None, timeout: float = 20.0) -> Dict[str, Any]:
+        return generate_ai_text(prompt=prompt, system_instruction=system_instruction, timeout=timeout)
+
+    def test_connection(self) -> Dict[str, Any]:
+        return test_llm_status()
+
+
+_default_service = CloudLLMService()
+
+
+def get_cloud_llm() -> CloudLLMService:
+    """Factory dependency returning the global CloudLLMService instance."""
+    return _default_service
+

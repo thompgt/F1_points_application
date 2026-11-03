@@ -3,25 +3,25 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Optional
+from typing import Optional, Tuple
 import pandas as pd
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 import metrics
 import scoring
 from validators import StandingsRequest, WhatIfRequest
 from middleware import get_logger
+from dependencies import get_f1_data
 
 logger = get_logger("f1_calculator.standings")
 router = APIRouter(tags=["Standings & Scoring"])
 
 
 @router.get("/api/seasons")
-async def get_seasons():
+async def get_seasons(data: Tuple[pd.DataFrame, ...] = Depends(get_f1_data)):
     """Get all available seasons."""
-    from main import load_data
     try:
-        _, _, _, seasons, _, _ = load_data()
+        _, _, _, seasons, _, _ = data
         season_list = seasons['year'].tolist()
         try:
             logger.debug(f"Seasons loaded: min={seasons['year'].min()}, max={seasons['year'].max()}, count={len(season_list)}")

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Optional
-from fastapi import APIRouter, HTTPException, Query
+from typing import Optional, Tuple
+import pandas as pd
+from fastapi import APIRouter, Depends, HTTPException, Query
 from middleware import get_logger
+from dependencies import get_f1_data
 
 logger = get_logger("f1_calculator.head_to_head")
 router = APIRouter(tags=["Head-to-Head & Drivers"])
@@ -12,12 +14,12 @@ router = APIRouter(tags=["Head-to-Head & Drivers"])
 
 @router.get("/api/drivers")
 async def get_drivers(
-    season: Optional[int] = Query(default=None, ge=1950, le=2030, description="Filter by season")
+    season: Optional[int] = Query(default=None, ge=1950, le=2030, description="Filter by season"),
+    data: Tuple[pd.DataFrame, ...] = Depends(get_f1_data),
 ):
     """Get drivers list, optionally for a specific season."""
-    from main import load_data
     try:
-        results, races, drivers, _, _, _ = load_data()
+        results, races, drivers, _, _, _ = data
         if season is not None:
             season_races = races[races['year'] == season]
             if season_races.empty:
