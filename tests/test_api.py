@@ -440,3 +440,31 @@ def test_unparseable_trusted_proxy_entries_are_dropped_not_trusted():
     limiter = _limiter('not-a-network, 10.0.0.0/8')
     assert limiter._peer_is_trusted_proxy('10.1.2.3') is True
     assert limiter._peer_is_trusted_proxy('203.0.113.9') is False
+
+
+def test_standings_carry_the_real_result_alongside_the_recalculated_one():
+    """1988 is the season the redesigned page leads with.
+
+    Under modern points Prost beats Senna; officially Senna won 90-87 because
+    only the best 11 scores counted. Each row has to carry both sides of that,
+    plus wins, podiums and a team colour, or the comparison can't be drawn.
+    """
+    resp = client.post(
+        '/api/calculate-standings',
+        json={"season_year": 1988, "points_system": [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+
+    prost, senna = data['standings'][:2]
+    assert (prost['surname'], prost['adjusted_points']) == ('Prost', 301.0)
+    assert (prost['official_position'], prost['official_points']) == (2, 87.0)
+    assert (senna['surname'], senna['official_position'], senna['official_points']) == ('Senna', 1, 90.0)
+    assert (prost['wins'], prost['podiums']) == (7, 14)
+    assert (senna['wins'], senna['podiums']) == (8, 11)
+    assert prost['team_color'].startswith('#')
+
+    winners = data['race_winners']
+    assert len(winners) == 16
+    assert [w['round'] for w in winners] == list(range(1, 17))
+    assert winners[11]['surname'] == 'Berger'  # Monza

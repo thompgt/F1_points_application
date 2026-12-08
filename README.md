@@ -496,7 +496,7 @@ to verify that the application boots cleanly.
 | `GET` | `/race-detail` | Race detail page |
 | `GET` | `/api/seasons` | All available seasons |
 | `GET` | `/api/points-systems` | Predefined points systems |
-| `POST` | `/api/calculate-standings` | Recalculated standings + charts for a season |
+| `POST` | `/api/calculate-standings` | Recalculated standings next to the real result (points, position, wins, podiums, team colour), race winners and charts for a season |
 | `GET` | `/api/races?season=` | Races in a season |
 | `POST` | `/api/race-results` | Detailed results for one race |
 | `GET` | `/api/drivers` | Drivers, optionally filtered by season |

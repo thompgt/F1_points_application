@@ -43,6 +43,7 @@ from health import router as health_router
 from prometheus_fastapi_instrumentator import Instrumentator
 import metrics
 import scoring
+from team_colors import team_color
 import gcs_storage
 
 # Optional Redis
@@ -762,6 +763,68 @@ async def get_seasons():
         logger.exception(f"Error loading seasons: {e}")
         raise HTTPException(status_code=500, detail="Internal server error")
 
+def _official_standings(season_year: int) -> pd.DataFrame:
+    """The championship as the FIA actually scored it, from driver_standings.
+
+    driver_standings carries a running table after every round; the row for
+    the season's final round is the official result, dropped scores and all.
+    Empty when the dataset has no standings for that season.
+    """
+    _, races, drivers, _, _, driver_standings = load_data()
+    season_races = races[races['year'] == season_year]
+    if season_races.empty:
+        return pd.DataFrame(columns=['surname', 'forename', 'official_points', 'official_position'])
+    last_race_id = season_races.sort_values('round')['raceId'].iloc[-1]
+    final = driver_standings[driver_standings['raceId'] == last_race_id]
+    final = final.merge(drivers[['driverId', 'surname', 'forename']], on='driverId')
+    return final.rename(columns={'points': 'official_points', 'position': 'official_position'})[
+        ['surname', 'forename', 'official_points', 'official_position']
+    ]
+
+
+def _season_result_counts(season_rows: pd.DataFrame) -> pd.DataFrame:
+    """Wins and podiums per driver, counting classified finishes only."""
+    place = scoring.classified_position(season_rows)
+    counts = season_rows.assign(
+        wins=(place == 1).fillna(False).astype(int),
+        podiums=(place <= 3).fillna(False).astype(int),
+    )
+    return counts.groupby(['surname', 'forename'], as_index=False)[['wins', 'podiums']].sum()
+
+
+def _race_winners(season_rows: pd.DataFrame) -> list:
+    """One entry per round: who won it and for which team, in round order."""
+    winners = season_rows[(scoring.classified_position(season_rows) == 1).fillna(False)]
+    order_col = 'round' if 'round' in winners.columns else 'raceId'
+    # Shared drives in the 1950s can put two drivers on the top step; keep one.
+    winners = winners.sort_values(order_col).drop_duplicates(subset=['raceId'])
+    return [
+        {
+            "round": int(row[order_col]) if order_col == 'round' else None,
+            "race_name": row['name'],
+            "forename": row['forename'],
+            "surname": row['surname'],
+            "constructor_name": row['constructor_name'],
+            "team_color": team_color(row['constructor_name']),
+        }
+        for _, row in winners.iterrows()
+    ]
+
+
+def _with_real_result(standings: pd.DataFrame, season_rows: pd.DataFrame, season_year: int) -> pd.DataFrame:
+    """Add the real result, wins, podiums and team colour to a standings frame.
+
+    The page's whole point is the comparison, so each row carries what the
+    driver actually scored and where they actually finished next to the
+    recalculated numbers. JSON can't carry NaN, so missing values become None.
+    """
+    standings = standings.merge(_official_standings(season_year), on=['surname', 'forename'], how='left')
+    standings = standings.merge(_season_result_counts(season_rows), on=['surname', 'forename'], how='left')
+    standings['team_color'] = standings.get('constructor_name', pd.Series(dtype=object)).map(team_color)
+    standings[['wins', 'podiums']] = standings[['wins', 'podiums']].fillna(0).astype(int)
+    return standings.astype(object).where(standings.notna(), None)
+
+
 @app.post("/api/calculate-standings")
 async def calculate_standings_api(request: StandingsRequest):
     """Calculate standings for a given season with optional custom points system"""
@@ -798,7 +861,10 @@ async def calculate_standings_api(request: StandingsRequest):
         
         if standings.empty:
             raise HTTPException(status_code=404, detail=f"No data found for season {request.season_year}")
-        
+
+        standings = _with_real_result(standings, season_rows, request.season_year)
+        race_winners = _race_winners(season_rows)
+
         # Create visualizations. The label is baked into every chart title and the
         # PDF, so it has to name what was actually applied -- comparing against the
         # resolved list made an explicitly-posted modern array read as "Custom".
@@ -815,6 +881,7 @@ async def calculate_standings_api(request: StandingsRequest):
             "cumulative_chart": cumulative_chart,
             "distribution_chart": distribution_chart,
             "constructors_cumulative_chart": constructors_cumulative_chart,
+            "race_winners": race_winners,
             "points_system": points_system,
             "points_system_name": points_system_name
         }
