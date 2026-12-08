@@ -1850,12 +1850,14 @@ async def api_h2h_wikipedia(driver1: int, driver2: int, season: Optional[int] = 
 # import finds a half-initialised main and the app fails to start.
 from routers import (  # noqa: E402
     chat_router,
+    drivers_router,
     simulation_router,
     races_router,
 )
 app.include_router(chat_router)
 app.include_router(simulation_router)
 app.include_router(races_router)
+app.include_router(drivers_router)
 
 
 # Mount FastMCP Server (SSE transport for Cloud Run & remote AI assistants)
