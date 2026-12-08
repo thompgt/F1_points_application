@@ -364,6 +364,7 @@ def main() -> int:
         print("Dry run: no files written.")
     else:
         print("Done. Restart the app (or re-seed the database) to pick up the new seasons.")
+        print("Then `python scripts/build_driver_stats.py` adds them to the Drivers stats cache.")
     return 0
 
 

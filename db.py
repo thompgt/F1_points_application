@@ -1,4 +1,4 @@
-from sqlalchemy import create_engine, Column, Integer, String, Text, DateTime, inspect
+from sqlalchemy import create_engine, Column, Float, Integer, String, Text, DateTime, inspect
 from sqlalchemy.orm import declarative_base, sessionmaker
 from sqlalchemy.sql import func
 import os
@@ -70,6 +70,66 @@ def store_races(race_list):
         db.commit()
     finally:
         db.close()
+
+
+class DriverSeasonStat(Base):
+    """One driver's season under one points system (see driver_stats.SEASON_COLUMNS).
+
+    A derived cache, rebuilt per (system, year) by driver_stats_store whenever
+    that season's fingerprint in ``stats_digest`` no longer matches.
+    """
+    __tablename__ = 'driver_season_stats'
+    id = Column(Integer, primary_key=True)
+    # 'system' is a reserved word in MySQL 8.
+    points_system = Column(String(32), index=True, nullable=False)
+    year = Column(Integer, index=True, nullable=False)
+    driverId = Column(Integer, index=True, nullable=False)
+    teams = Column(String(255))
+    primary_constructorId = Column(Integer)
+    entries = Column(Integer)
+    starts = Column(Integer)
+    wins = Column(Integer)
+    podiums = Column(Integer)
+    poles = Column(Integer)
+    front_rows = Column(Integer)
+    top10s = Column(Integer)
+    dnfs = Column(Integer)
+    fastest_laps = Column(Integer)
+    laps = Column(Integer)
+    avg_grid = Column(Float)
+    avg_finish = Column(Float)
+    best_finish = Column(Float)
+    points = Column(Float)
+    position = Column(Float)
+    position_text = Column(String(8))
+    champion = Column(Integer)
+    team_points_share = Column(Float)
+    rounds = Column(Integer)
+
+
+class TeammateBattleStat(Base):
+    """Race and grid head-to-head between two teammates in one season."""
+    __tablename__ = 'teammate_battles'
+    id = Column(Integer, primary_key=True)
+    year = Column(Integer, index=True, nullable=False)
+    driverId = Column(Integer, index=True, nullable=False)
+    teammateId = Column(Integer, nullable=False)
+    constructorId = Column(Integer)
+    races = Column(Integer)
+    ahead = Column(Integer)
+    both_classified = Column(Integer)
+    ahead_classified = Column(Integer)
+    grid_races = Column(Integer)
+    grid_ahead = Column(Integer)
+
+
+class StatsDigest(Base):
+    """Which input each stored (system, season) block was computed from."""
+    __tablename__ = 'stats_digest'
+    block = Column(String(32), primary_key=True)  # a points system, or 'battles'
+    year = Column(Integer, primary_key=True)
+    fingerprint = Column(String(40), nullable=False)
+    computed_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
 class RaceTelemetry(Base):
