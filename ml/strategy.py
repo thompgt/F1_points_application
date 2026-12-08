@@ -99,6 +99,8 @@ def analyse_race(race_id: int) -> Optional[dict]:
 
     curve = WearCurve(model, total_laps, int(info["circuitId"]), compound, track_temp)
     scored = [(plan_cost(curve, plan, total_laps, pit_loss, sc_laps), plan) for plan in candidate_plans(total_laps)]
+    if not scored:
+        return None  # too short for any plan (e.g. Spa 2021, a few laps behind the safety car)
     best_cost, best_plan = min(scored)
 
     by_stops: dict[int, tuple[float, tuple]] = {}
