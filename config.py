@@ -1,12 +1,25 @@
 """App settings read from the environment, in one place."""
 
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 
 # Load .env before anything reads the environment. db.py reads DATABASE_URL
 # at import time, so config must be imported before db.
 load_dotenv()
+
+ROOT = Path(__file__).resolve().parent
+# Where every dataset lives: the seed CSVs, lap times, tyre.db, trained models.
+# Not in git (see .gitignore); `python scripts/fetch_data.py --fetch` fills it.
+# A relative DATA_DIR is taken relative to the repo root, not the cwd.
+DATA_DIR = ROOT / os.getenv("DATA_DIR", "data")
+
+
+def data_path(name: str) -> Path:
+    """Path of a file in DATA_DIR, e.g. data_path("results.csv")."""
+    return DATA_DIR / name
+
 
 API_VERSION = os.getenv("API_VERSION", "1.0.0")
 ENVIRONMENT = os.getenv("ENVIRONMENT", "development")

@@ -32,6 +32,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Fetch datasets (not in git)
+        run: python scripts/fetch_data.py --fetch
+
       - name: Lint
         run: ruff check .
 

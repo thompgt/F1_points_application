@@ -36,6 +36,9 @@ import urllib.error
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from config import DATA_DIR  # noqa: E402
 API = "https://api.jolpi.ca/ergast/f1"
 # Jolpica's published limits are 4 requests a second and 500 an hour, but it
 # throttles short bursts well below that. A season is ~55 calls, so one a second
@@ -118,7 +121,7 @@ class CsvFile:
 
     def __init__(self, name: str):
         self.name = name
-        self.path = os.path.join(ROOT, name)
+        self.path = os.path.join(DATA_DIR, name)
         with open(self.path, "r", encoding="utf-8", newline="") as handle:
             text = handle.read()
         self.newline = "\r\n" if "\r\n" in text[:2000] else "\n"
@@ -194,7 +197,7 @@ class Importer:
         self.drivers = CsvFile("drivers.csv")
         self.constructors = CsvFile("constructors.csv")
         self.seasons = CsvFile("seasons.csv")
-        circuits_path = os.path.join(ROOT, "circuits.csv")
+        circuits_path = os.path.join(DATA_DIR, "circuits.csv")
         self.circuits = CsvFile("circuits.csv") if os.path.isfile(circuits_path) else None
 
         self.driver_ids = {r["driverRef"]: int(r["driverId"]) for r in self.drivers.parsed()}

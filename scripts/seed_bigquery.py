@@ -23,6 +23,9 @@ from dotenv import load_dotenv
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(REPO_ROOT / ".env")
+sys.path.insert(0, str(REPO_ROOT))
+
+from config import DATA_DIR  # noqa: E402
 
 try:
     from google.cloud import bigquery
@@ -199,7 +202,7 @@ def seed_bigquery(
     data_dir: Optional[Path] = None,
 ) -> Dict[str, int]:
     """Seed CSV tables into BigQuery."""
-    data_dir = data_dir or REPO_ROOT
+    data_dir = data_dir or DATA_DIR
     selected_tables = tables or list(TABLE_SCHEMAS.keys())
 
     # Validate table choices

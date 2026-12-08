@@ -3,6 +3,8 @@
 import pandas as pd
 import pytest
 
+from config import data_path
+
 import driver_stats as ds
 
 NA = ["\\N"]
@@ -10,7 +12,7 @@ NA = ["\\N"]
 
 @pytest.fixture(scope="module")
 def data():
-    load = lambda name: pd.read_csv(f"{name}.csv", na_values=NA)  # noqa: E731
+    load = lambda name: pd.read_csv(data_path(f"{name}.csv"), na_values=NA)  # noqa: E731
     return {
         "results": load("results"),
         "races": load("races"),
