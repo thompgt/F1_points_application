@@ -10,7 +10,7 @@ from typing import Generator, Tuple
 import pandas as pd
 from sqlalchemy.orm import Session
 
-from db import SessionLocal, get_db
+from db import get_db
 import cloud_llm
 from cloud_llm import CloudLLMService
 

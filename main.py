@@ -9,7 +9,7 @@ load_dotenv()
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import HTMLResponse
 from fastapi.requests import Request
 from fastapi.middleware.cors import CORSMiddleware
 import pandas as pd
@@ -28,16 +28,12 @@ from typing import List, Optional
 from pathlib import Path
 import warnings
 from functools import lru_cache
-from season_simulator import simulate_season
 from db import init_db, HeadToHeadCache, SessionLocal, engine
 
 # Import new modules for validation, middleware, and health checks
 from validators import (
     StandingsRequest,
-    SimulateSeasonRequest,
-    RaceResultsRequest,
-    WhatIfRequest,
-    ChatRequest
+    WhatIfRequest
 )
 from middleware import add_middleware_stack, get_logger
 from health import router as health_router
@@ -45,7 +41,6 @@ from prometheus_fastapi_instrumentator import Instrumentator
 import metrics
 import scoring
 from team_colors import team_color
-import gcs_storage
 
 # Optional Redis
 
