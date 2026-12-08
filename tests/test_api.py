@@ -468,3 +468,17 @@ def test_standings_carry_the_real_result_alongside_the_recalculated_one():
     assert len(winners) == 16
     assert [w['round'] for w in winners] == list(range(1, 17))
     assert winners[11]['surname'] == 'Berger'  # Monza
+
+
+def test_chart_lines_are_coloured_by_team_with_teammates_dashed():
+    import json
+
+    import main
+    from team_colors import team_color
+
+    frame = main.build_enriched_results([25, 18, 15, 12, 10, 8, 6, 4, 2, 1], season=1988)
+    chart = json.loads(main.create_title_fight_chart(frame, 1988, "Modern"))
+    lines = {trace['name']: trace['line'] for trace in chart['data']}
+
+    assert lines['A. Prost'] == {'dash': 'solid', 'color': team_color('McLaren')}
+    assert lines['A. Senna'] == {'dash': 'dash', 'color': team_color('McLaren')}

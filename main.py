@@ -299,6 +299,37 @@ def build_enriched_results(points_system=None, season=None):
     return _build_enriched_results(rules, season).copy()
 
 
+_TEAMMATE_DASHES = ('solid', 'dash', 'dot', 'dashdot')
+
+
+def _style_traces_by_team(traces, frame, label_col):
+    """Colour each trace by its team; teammates share the colour, not the dash.
+
+    ``traces`` must already be in championship order, so the team leader gets
+    the solid line. A trace's label is matched to the constructor the driver
+    drove for most often in ``frame``. Frames without constructor names (some
+    test fixtures) are left alone. Only colour and dash are set: the page and
+    the PDF report each apply their own background and fonts.
+    """
+    if 'constructor_name' not in frame.columns or label_col not in frame.columns:
+        return traces
+    named = frame.dropna(subset=['constructor_name'])
+    if named.empty:
+        return traces
+    primary = named.groupby(label_col)['constructor_name'].agg(lambda s: s.mode().iloc[0])
+    used = {}
+    for trace in traces:
+        constructor = primary.get(trace['name'].split(': ', 1)[-1]) if label_col != 'constructor_name' else trace['name']
+        if constructor is None:
+            continue
+        nth = used.get(constructor, 0)
+        used[constructor] = nth + 1
+        color = team_color(constructor)
+        trace['line'] = {**trace.get('line', {}), 'color': color, 'dash': _TEAMMATE_DASHES[nth % len(_TEAMMATE_DASHES)]}
+        trace['marker'] = {**trace.get('marker', {}), 'color': color}
+    return traces
+
+
 def create_title_fight_chart(adjusted_results_with_races, season_year, points_system_name):
     """Create a Title Fight chart showing drivers within 10% of the champion, or the runner-up if none qualify."""
     season_results = adjusted_results_with_races[adjusted_results_with_races['year'] == season_year]
@@ -349,6 +380,8 @@ def create_title_fight_chart(adjusted_results_with_races, season_year, points_sy
             'marker': {'symbol': 'circle'},
             'line': {'dash': 'solid'}
         })
+
+    _style_traces_by_team(traces, season_results_filtered, 'driver_label')
 
     layout = {
         'title': f'Title Fight: Cumulative Points for Top Contenders in {season_year} ({points_system_name})',
@@ -446,6 +479,7 @@ def create_cumulative_points_chart(adjusted_results_with_races, season_year, poi
             'marker': {'symbol': 'circle'},
             'line': {'dash': 'solid'}
         })
+    _style_traces_by_team(traces, season_results_filtered, 'driver_label')
 
     layout = fig.to_dict().get('layout', {})
     return json.dumps({'data': traces, 'layout': layout}, cls=PlotlyJSONEncoder)
@@ -504,6 +538,7 @@ def create_what_if_battle_chart(promoted_results_with_races, top_10_driver_ids, 
             'marker': {'symbol': 'circle', 'size': 6, 'color': color},
             'line': {'color': color, 'width': 2.5}
         })
+    _style_traces_by_team(traces, season_results, 'driver_label')
 
     layout = {
         'title': f'What-If Championship Battle: New Top 10 Drivers ({season_year} - {points_system_name})',
@@ -572,12 +607,15 @@ def create_points_distribution_chart(standings, season_year, points_system_name)
     # Build serializable bar trace and layout
     x = top_standings['driver_name'].tolist()
     y = top_standings['adjusted_points'].astype(float).tolist()
-    traces = [{
+    bar = {
         'x': x,
         'y': y,
         'type': 'bar',
         'text': y
-    }]
+    }
+    if 'constructor_name' in top_standings.columns:
+        bar['marker'] = {'color': [team_color(c) for c in top_standings['constructor_name']]}
+    traces = [bar]
     layout = fig.to_dict().get('layout', {})
     return json.dumps({'data': traces, 'layout': layout}, cls=PlotlyJSONEncoder)
 
@@ -641,6 +679,7 @@ def create_constructors_cumulative_chart(adjusted_results_with_races, season_yea
             'marker': {'symbol': 'circle'},
             'line': {'dash': 'solid'}
         })
+    _style_traces_by_team(traces, constructor_filtered, 'constructor_name')
 
     layout = fig.to_dict().get('layout', {})
     return json.dumps({'data': traces, 'layout': layout}, cls=PlotlyJSONEncoder)
@@ -727,7 +766,8 @@ def create_race_results_timeline_chart(adjusted_results_with_races, season_year,
             'marker': {'symbol': 'circle'},
             'line': {'dash': 'solid'}
         })
-    
+    _style_traces_by_team(traces, season_results, 'driver_label')
+
     layout = fig.to_dict().get('layout', {})
     return json.dumps({'data': traces, 'layout': layout}, cls=PlotlyJSONEncoder)
 
