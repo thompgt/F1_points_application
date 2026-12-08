@@ -6,10 +6,15 @@ the first three, so this module:
 
 * drops laps that are not representative: lap 1, in- and out-laps, safety
   car / VSC laps (laps where the whole field slowed), and outliers;
-* removes the driver's own pace by expressing each lap as ``delta_s``, the
-  gap to that driver's best clean laps of the race;
-* adds the features the model uses: tyre age, fuel (race progress), stint,
-  gap to the car ahead (traffic), circuit, compound.
+* removes the fuel effect with a fixed correction (``FUEL_S_PER_LAP`` for every
+  lap of fuel still on board). Fuel and tyre age both fall as a stint goes
+  on, so a model that had to learn both from lap times alone mixes them up;
+* measures wear within each stint: ``delta_s`` is a lap's fuel-corrected time
+  minus the same driver's first clean laps on that set of tyres. That takes
+  out the driver's pace and the compound's base pace (unknown without
+  FastF1), and leaves how fast the tyres fade;
+* adds the features the model uses: tyre age, gap to the car ahead (traffic),
+  circuit, compound, track temperature.
 """
 
 from __future__ import annotations
@@ -24,11 +29,17 @@ NEUTRALISED_FACTOR = 1.07
 OUTLIER_FACTOR = 1.05
 # Closer than this to the car ahead counts as running in traffic (dirty air).
 TRAFFIC_GAP_S = 1.5
-# A driver's reference pace: this quantile of their clean laps (a near-best lap
-# that is not a one-off).
-REFERENCE_QUANTILE = 0.10
+# A stint's reference pace: the mean of its first few clean laps.
+STINT_BASE_LAPS = 3
+# Stints with fewer clean laps than this say little about wear.
+MIN_STINT_LAPS = 6
+# Lap time cost of carrying one more lap's worth of fuel: the usual rule of
+# thumb, ~0.03 s per kg at ~1.7 kg a lap. Applied, not learned.
+FUEL_S_PER_LAP = 0.05
 
-FEATURES = ["tyre_life", "fuel_frac", "stint", "in_traffic", "compound", "circuitId", "track_temp"]
+# Stint number is left out on purpose: later stints are usually on harder
+# tyres, so without compounds it would stand in for the compound.
+FEATURES = ["tyre_life", "in_traffic", "compound", "circuitId", "track_temp"]
 CATEGORICAL = ["compound", "circuitId"]
 
 
@@ -63,18 +74,19 @@ def build_features(laps: pd.DataFrame) -> pd.DataFrame:
     driver_median = clean.groupby(["raceId", "driverId"])["lap_time_s"].transform("median")
     clean = clean[clean["lap_time_s"] < driver_median * OUTLIER_FACTOR]
 
-    reference = clean.groupby(["raceId", "driverId"])["lap_time_s"].transform(
-        lambda s: s.quantile(REFERENCE_QUANTILE)
-    )
-    clean["delta_s"] = clean["lap_time_s"] - reference
     clean["fuel_frac"] = 1.0 - clean["lap"] / clean["total_laps"]
+    clean["corrected_s"] = clean["lap_time_s"] - FUEL_S_PER_LAP * (clean["total_laps"] - clean["lap"])
+    clean = clean.sort_values(["raceId", "driverId", "stint", "tyre_life"])
+    stint_key = [clean["raceId"], clean["driverId"], clean["stint"]]
+    order = clean.groupby(stint_key).cumcount()
+    base = clean["corrected_s"].where(order < STINT_BASE_LAPS)
+    clean["delta_s"] = clean["corrected_s"] - base.groupby(stint_key).transform("mean")
     clean["in_traffic"] = (clean["gap_ahead_s"].fillna(99) < TRAFFIC_GAP_S).astype(int)
     clean["compound"] = clean["compound"].fillna("UNKNOWN").astype(str)
     clean["circuitId"] = clean["circuitId"].astype(int)
     clean["track_temp"] = clean["track_temp"].astype(float)
-    # Drivers with only a handful of clean laps give a noisy reference pace.
-    counts = clean.groupby(["raceId", "driverId"])["lap"].transform("count")
-    return clean[counts >= 10].reset_index(drop=True)
+    counts = clean.groupby(["raceId", "driverId", "stint"])["lap"].transform("count")
+    return clean[counts >= MIN_STINT_LAPS].reset_index(drop=True)
 
 
 def model_matrix(df: pd.DataFrame) -> pd.DataFrame:

@@ -215,10 +215,16 @@ def _estimate_pit_loss(laps: pd.DataFrame) -> Optional[float]:
 
 def fetch_jolpica_pitstops(year: int, rnd: int) -> list[dict]:
     """Every pit stop of one race from the public Jolpica (Ergast) API."""
+    import time
+
     import requests
 
-    resp = requests.get(f"{JOLPICA_API}/{year}/{rnd}/pitstops.json", params={"limit": 200},
-                        headers={"User-Agent": "f1-adjusted-ml"}, timeout=30)
+    for attempt in range(5):
+        resp = requests.get(f"{JOLPICA_API}/{year}/{rnd}/pitstops.json", params={"limit": 200},
+                            headers={"User-Agent": "f1-adjusted-ml"}, timeout=30)
+        if resp.status_code != 429:
+            break
+        time.sleep(int(resp.headers.get("Retry-After", 0) or 0) or 5 * 2 ** attempt)
     resp.raise_for_status()
     races = resp.json()["MRData"]["RaceTable"]["Races"]
     return races[0].get("PitStops", []) if races else []

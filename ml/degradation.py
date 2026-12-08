@@ -1,7 +1,7 @@
 """Tyre degradation model: how much slower is a lap, given tyre age, fuel and traffic?
 
-Target: ``delta_s``, a clean lap's gap to the driver's own reference pace in that
-race (see ml/features.py). Model: scikit-learn HistGradientBoostingRegressor,
+Target: ``delta_s``, a clean, fuel-corrected lap's gap to the driver's own
+reference pace in that race (see ml/features.py). Model: scikit-learn HistGradientBoostingRegressor,
 compared against a linear baseline on a held-out season.
 
     python -m ml.degradation            # train on stored races, print metrics, save
@@ -31,7 +31,7 @@ from ml.features import CATEGORICAL, FEATURES, build_features, model_matrix
 MODEL_DIR = DATA_DIR / "models"
 MODEL_PATH = MODEL_DIR / "degradation.joblib"
 METRICS_PATH = MODEL_DIR / "degradation.json"
-BASELINE_FEATURES = ["tyre_life", "fuel_frac", "in_traffic"]
+BASELINE_FEATURES = ["tyre_life", "in_traffic"]
 
 
 def make_pipeline(numeric: list[str]) -> Pipeline:
@@ -41,8 +41,12 @@ def make_pipeline(numeric: list[str]) -> Pipeline:
          ("num", "passthrough", numeric)],
         verbose_feature_names_out=False,
     )
+    # Older tyres can only make a lap slower (fuel is corrected beforehand).
+    direction = {"tyre_life": 1}
+    monotonic = [0] * len(CATEGORICAL) + [direction.get(f, 0) for f in numeric]
     model = HistGradientBoostingRegressor(
         categorical_features=list(range(len(CATEGORICAL))),
+        monotonic_cst=monotonic,
         max_iter=300, learning_rate=0.06, max_leaf_nodes=31, min_samples_leaf=80,
         l2_regularization=1.0, random_state=0,
     )
