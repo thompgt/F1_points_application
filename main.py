@@ -1252,8 +1252,8 @@ async def get_points_systems():
     """The named points systems, each annotated with its exact range and modifiers.
 
     "Modern (2010-2024)" was one entry covering fifteen seasons that were not
-    scored the same way: 2010-2018 had no fastest-lap point and 2019 onwards
-    does. The eight-scorer system used from 2003 to 2009 was missing entirely,
+    scored the same way: 2010-2018 had no fastest-lap point and 2019-2024
+    did. The eight-scorer system used from 2003 to 2009 was missing entirely,
     leaving seven seasons a user could not select at all.
     """
     return {
