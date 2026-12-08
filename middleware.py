@@ -354,8 +354,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         return True, None, None
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
-        # Skip rate limiting for health checks
-        if request.url.path in ["/health", "/ready", "/api/health"]:
+        # Skip rate limiting for health checks and static assets. A single page
+        # load pulls a stylesheet and ~10 JS modules; counting those against the
+        # burst limit rejected the page's own API calls on a cold load.
+        if request.url.path in ["/health", "/ready", "/api/health"] or request.url.path.startswith("/static/"):
             return await call_next(request)
         
         client_id = self._get_client_id(request)

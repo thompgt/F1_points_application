@@ -499,3 +499,31 @@ def test_static_assets_are_served():
     resp = client.get('/static/css/app.css')
     assert resp.status_code == 200
     assert 'text/css' in resp.headers['content-type']
+
+
+def test_static_assets_do_not_use_up_the_burst_limit():
+    """A page load fetches a stylesheet and ~10 JS modules before its API calls.
+
+    With those counted, a cold load hit the 10-per-second burst limit and the
+    page's own requests were rejected.
+    """
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from middleware import RateLimitMiddleware
+
+    app = FastAPI()
+    app.add_middleware(RateLimitMiddleware, burst_limit=3)
+
+    @app.get('/static/{name}')
+    def asset(name: str):
+        return {'name': name}
+
+    @app.get('/api/thing')
+    def thing():
+        return {'ok': True}
+
+    limited = TestClient(app)
+    for i in range(10):
+        assert limited.get(f'/static/file{i}.js').status_code == 200
+    assert limited.get('/api/thing').status_code == 200
