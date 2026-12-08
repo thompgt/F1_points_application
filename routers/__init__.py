@@ -5,6 +5,7 @@ from routers.head_to_head import router as head_to_head_router
 from routers.races import router as races_router
 from routers.simulation import router as simulation_router
 from routers.chat import router as chat_router
+from routers.drivers import router as drivers_router
 
 __all__ = [
     "standings_router",
@@ -12,4 +13,5 @@ __all__ = [
     "races_router",
     "simulation_router",
     "chat_router",
+    "drivers_router",
 ]

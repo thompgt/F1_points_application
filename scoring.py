@@ -72,7 +72,7 @@ class ScoringRules:
     """
 
     points: tuple = tuple(DEFAULT_POINTS)
-    # 2019-2024 (and 1950-1959, under a different rule this module does not
+    # 2019-2024 only (and 1950-1959, under a different rule this module does not
     # model): one point for the fastest lap of the race.
     fastest_lap_point: bool = False
     # Since 2019 the point is only paid if the driver also finished in the top
@@ -113,11 +113,13 @@ NAMED_POINTS_SYSTEMS: dict[str, dict] = {
         ),
     },
     "modern_no_fl": {
-        "name": "Modern (2010-2018)",
+        "name": "Modern, no fastest lap (2010-2018, 2025-)",
         "points": [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
-        "years": "2010-2018",
-        "modifiers": "No fastest-lap point. The 2014 season finale (Abu Dhabi) paid "
-                     "double points; that one-off is not modelled here.",
+        "years": "2010-2018, 2025-",
+        "modifiers": "No fastest-lap point: it did not exist before 2019 and was "
+                     "dropped again after 2024. The 2014 season finale (Abu Dhabi) "
+                     "paid double points; that one-off is not modelled here. From "
+                     "2025 sprints also pay 8-7-6-5-4-3-2-1, but no sprint dataset ships.",
         "rules": ScoringRules(points=(25, 18, 15, 12, 10, 8, 6, 4, 2, 1)),
     },
     "points_2003": {
@@ -163,7 +165,7 @@ def points_system_label(points_system: Optional[Sequence[float]]) -> str:
     is 0 is still recognised as the ten-element system it is equivalent to.
 
     A posted array is scored on positions alone, so it can only be named after a
-    system that is nothing but positions: 25-18-15... is "Modern (2010-2018)",
+    system that is nothing but positions: 25-18-15... is the no-fastest-lap system,
     never the fastest-lap variant whose extra point the array doesn't carry.
     """
     if points_system is None:

@@ -287,12 +287,12 @@ def test_an_explicit_modern_array_is_not_labelled_custom():
     It is named after the positions-only modern system: a bare array gets no
     fastest-lap point, so calling it the fastest-lap variant would mislabel it.
     """
-    assert points_system_label(list(DEFAULT_POINTS)) == "Modern (2010-2018)"
+    assert points_system_label(list(DEFAULT_POINTS)) == NAMED_POINTS_SYSTEMS["modern_no_fl"]["name"]
 
 
 def test_trailing_zeros_do_not_make_a_system_custom():
     """An eleven-element array whose last entry is 0 is the ten-element system."""
-    assert points_system_label(DEFAULT_POINTS + [0]) == "Modern (2010-2018)"
+    assert points_system_label(DEFAULT_POINTS + [0]) == NAMED_POINTS_SYSTEMS["modern_no_fl"]["name"]
 
 
 def test_a_genuinely_different_array_is_custom():
@@ -303,9 +303,10 @@ def test_named_systems_cover_every_season_from_1961():
     """The 2003-2009 gap left seven seasons unselectable."""
     covered = set()
     for entry in NAMED_POINTS_SYSTEMS.values():
-        start, end = entry["years"].split("-")
-        covered.update(range(int(start), int(end) + 1))
-    assert set(range(1961, 2025)) <= covered
+        for span in entry["years"].split(","):
+            start, end = span.strip().split("-")
+            covered.update(range(int(start), int(end or 2030) + 1))
+    assert set(range(1961, 2031)) <= covered
 
 
 def test_every_named_system_declares_its_range_and_modifiers():
@@ -332,19 +333,23 @@ def real_data():
     [
         ("points_2003", 2003, 2009),
         ("classic", 1991, 2002),
+        # Imported from Jolpica: no fastest-lap point any more, and the race
+        # results carry no sprint points, so positions alone must reproduce them.
+        ("modern_no_fl", 2025, 2026),
     ],
 )
 def test_scoring_reproduces_the_official_points_column(real_data, system_key, first_year, last_year):
     """Score a whole era and demand an exact match with what the FIA awarded.
 
-    These two eras are chosen because every modifier in them is modelled: no
-    fastest-lap point, no sprints, no double-points finale. A single row of
-    disagreement means a rule is wrong.
+    These eras are chosen because every modifier in them is modelled: no
+    fastest-lap point, no sprints in the race results, no double-points
+    finale. A single row of disagreement means a rule is wrong.
     """
     results, races = real_data
     race_ids = set(races.loc[races["year"].between(first_year, last_year), "raceId"])
     era = results[results["raceId"].isin(race_ids)]
-    assert len(era) > 2000, "era looks empty -- dataset not loaded?"
+    # ~20 cars a race, ~16+ races a season: a short era means a missing import.
+    assert len(era) > 300 * (last_year - first_year + 1), "era looks empty -- dataset not loaded?"
 
     scored = adjust_points(era, resolve_points_system(system_key), races=races)
     official = pd.to_numeric(scored["points"], errors="coerce").fillna(0.0)

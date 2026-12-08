@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+
+{% block title %}Drivers — all-time records — F1 Points Calculator{% endblock %}
+
+{% block controls %}
+<section class="control-strip" aria-label="Records controls">
+    <div class="wrap">
+        <div class="field field-system">
+            <label for="recordsSystem">Score every season under</label>
+            <select id="recordsSystem"><option value="official">Official (as awarded)</option></select>
+        </div>
+        <div class="field field-search">
+            <label for="driverSearch">Find a driver</label>
+            <input type="search" id="driverSearch" list="driverOptions" placeholder="Type a name, e.g. Senna" autocomplete="off">
+            <datalist id="driverOptions"></datalist>
+        </div>
+    </div>
+    <div class="kerb" aria-hidden="true"></div>
+</section>
+{% endblock %}
+
+{% block content %}
+<section class="verdict">
+    <div class="verdict-copy">
+        <div class="tag-row"><span class="tag">Drivers</span><span class="tag-meta" id="recordsSpan"></span></div>
+        <h1 id="recordsTitle">All-time records</h1>
+        <p id="recordsLead">Every race since 1950, rescored under the system you choose.</p>
+    </div>
+</section>
+
+<div id="recordsLoading" class="loading"><span class="spinner" aria-hidden="true"></span>Rescoring history…</div>
+
+<div id="recordsBody" hidden>
+    <section class="record-group" data-group="career">
+        <h2>Career</h2>
+        <div class="board-grid"></div>
+    </section>
+    <section class="record-group" data-group="season">
+        <h2>Single season</h2>
+        <div class="board-grid"></div>
+    </section>
+    <section class="record-group" data-group="teammates">
+        <h2>Against teammates</h2>
+        <div class="board-grid"></div>
+    </section>
+    <section class="record-group" data-group="streaks">
+        <h2>Streaks</h2>
+        <div class="board-grid"></div>
+    </section>
+    <p class="fine" id="recordsCaveats">
+        Poles are counted from starting on pole (there is no qualifying table, so grid penalties move them).
+        Fastest laps are recorded from 2004. Official totals include sprints and the dropped-score rules of their day;
+        a rescoring counts every Grand Prix and no sprints. Streaks count a driver's own consecutive starts.
+    </p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/static/js/drivers-page.js"></script>
+{% endblock %}

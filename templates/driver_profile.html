@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+
+{% block title %}Driver profile — F1 Points Calculator{% endblock %}
+
+{% block controls %}
+<section class="control-strip" aria-label="Profile controls">
+    <div class="wrap">
+        <a class="btn btn-ghost" id="backToRecords" href="/drivers">← All-time records</a>
+        <div class="field field-system">
+            <label for="profileSystem">Rescore the career under</label>
+            <select id="profileSystem"><option value="official">Official (as awarded)</option></select>
+        </div>
+    </div>
+    <div class="kerb" aria-hidden="true"></div>
+</section>
+{% endblock %}
+
+{% block content %}
+<div data-driver-ref="{{ driver_ref }}" id="profileRoot" hidden></div>
+
+<section class="verdict" aria-live="polite">
+    <div class="verdict-copy">
+        <div class="tag-row" id="profileTags"><span class="tag">Driver</span></div>
+        <h1 id="profileName">Loading…</h1>
+        <p id="profileLead"></p>
+    </div>
+    <div class="stat-tiles" id="profileTiles" hidden></div>
+</section>
+
+<div id="profileBody" hidden>
+    <section class="panel"><div class="panel-body">
+        <div class="panel-head">
+            <h2>Season by season</h2>
+            <p class="fine">Bold: led the whole field that season. Click a year for its race log.</p>
+        </div>
+        <div class="table-scroll"><table class="data-table season-table" id="seasonTable"></table></div>
+    </div></section>
+
+    <section class="panel"><div class="panel-body">
+        <h2>Career rates</h2>
+        <div class="rate-tiles" id="rateTiles"></div>
+    </div></section>
+
+    <div class="split">
+        <section class="panel main-col"><div class="panel-body">
+            <h2>Against teammates</h2>
+            <p class="fine">Race: finished ahead in races both started. Grid: started ahead (pit-lane starts left out).</p>
+            <div class="table-scroll"><table class="data-table" id="teammateTotals"></table></div>
+            <details class="teammate-detail">
+                <summary>Season by season</summary>
+                <div class="table-scroll"><table class="data-table" id="teammateSeasons"></table></div>
+            </details>
+        </div></section>
+        <section class="panel side-col"><div class="panel-body">
+            <h2>Compare with a rival</h2>
+            <div class="field">
+                <label for="rivalSearch">Anyone they raced against</label>
+                <input type="search" id="rivalSearch" list="rivalOptions" placeholder="Type a name" autocomplete="off">
+                <datalist id="rivalOptions"></datalist>
+            </div>
+            <div id="versus"><p class="fine">Pick a driver to see every race they started together.</p></div>
+        </div></section>
+    </div>
+
+    <div class="split">
+        <section class="panel main-col"><div class="panel-body">
+            <h2>Points by season</h2>
+            <div id="pointsChart" class="chart"></div>
+        </div></section>
+        <section class="panel side-col"><div class="panel-body">
+            <h2>Championship position</h2>
+            <div id="positionChart" class="chart"></div>
+        </div></section>
+    </div>
+
+    <section class="panel"><div class="panel-body">
+        <h2>Where they finished</h2>
+        <p class="fine">Classified finishes by position, every start of the career.</p>
+        <div id="finishChart" class="chart"></div>
+    </div></section>
+
+    <p class="fine">
+        Poles are counted from starting on pole (there is no qualifying table). Fastest laps are recorded from 2004.
+        Official points include sprints and the dropped-score rules of their day; a rescoring counts every Grand Prix and no sprints.
+    </p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/static/js/driver-page.js"></script>
+{% endblock %}

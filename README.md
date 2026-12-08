@@ -152,6 +152,8 @@ flowchart LR
 F1_points_application/
 ├── main.py                      # FastAPI app: routes, Plotly charts, and report endpoints
 ├── scoring.py                   # Points rules, named systems, countback standings
+├── driver_stats.py              # Per-season driver stats, teammate battles, records, streaks
+├── driver_stats_store.py        # Per-(system, season) stats cache in the app database
 ├── db.py                        # SQLAlchemy engine/session + cache & race ORM models
 ├── gcs_storage.py               # Google Cloud Storage client: signed URLs, caching & persistence
 ├── health.py                    # /health, /ready, /live, /health/detailed probes
@@ -166,11 +168,13 @@ F1_points_application/
 ├── .github/workflows/maintenance.yml # Scheduled weekly dependency audit
 ├── scripts/
 │   ├── fetch_data.py            # Verify / fetch / regenerate the datasets
+│   ├── import_jolpica.py        # Append 2025+ seasons from the Jolpica (Ergast) API
+│   ├── build_driver_stats.py    # Build / refresh the Drivers stats cache
 │   ├── seed_mysql.py            # CSV -> MySQL seeder (idempotent)
 │   ├── seed_bigquery.py         # CSV -> Google Cloud BigQuery ETL seeder (clustered)
 │   ├── sync_gcs.py              # Cloud Storage synchronization & inspection utility
 │   └── migrate_sqlite_to_postgres.py
-├── templates/                   # base.html shell, index.html, head_to_head.html, race_detail.html
+├── templates/                   # base.html shell, index, head_to_head, race_detail, drivers, driver_profile
 ├── static/                      # css/app.css and the page's ES modules in js/
 ├── tests/                       # pytest suite (test_points, test_api, test_mcp, test_gcs)
 ├── images/                      # Charts used in this README
@@ -199,11 +203,19 @@ python scripts/fetch_data.py                     # what's present, what isn't
 python scripts/fetch_data.py --check             # exit 1 if a required CSV is bad
 python scripts/fetch_data.py --fetch-optional    # pull the bulk CSVs from Kaggle
 python scripts/fetch_data.py --regenerate-adjusted
+python scripts/import_jolpica.py                 # add 2025 to the current season from Jolpica
 ```
 
-Upstream is the [Kaggle mirror of the Ergast
+Upstream for 1950–2024 is the [Kaggle mirror of the Ergast
 database](https://www.kaggle.com/datasets/rohanrao/formula-1-world-championship-1950-2020);
-Ergast itself was retired at the end of 2024.
+Ergast itself was retired at the end of 2024. Seasons from 2025 come from
+[Jolpica](https://github.com/jolpica/jolpica-f1), the community continuation of
+the Ergast API: `scripts/import_jolpica.py` pulls races, results and per-round
+driver standings, maps Jolpica's driver and constructor refs onto the existing
+numeric ids, and appends rows in the same format. Re-run it during a season to
+pick up new rounds — the requested seasons are rebuilt with their raceIds kept.
+It writes the CSVs only, so re-seed the database (`scripts/seed_mysql.py --force`,
+`scripts/seed_bigquery.py`) if the app reads from one.
 
 > **Note on repository size.** These files were untracked going forward with
 > `git rm --cached`; **they are still present in the git history**, so a full
@@ -243,7 +255,7 @@ table is a rebuildable cache.
 | Key | Name | Scale | Modifiers |
 |---|---|---|---|
 | `modern` | Modern with fastest lap (2019–2024) | 25, 18, 15, 12, 10, 8, 6, 4, 2, 1 | +1 for fastest lap if classified in the top ten; sprint payouts defined but no sprint dataset ships |
-| `modern_no_fl` | Modern (2010–2018) | 25, 18, 15, 12, 10, 8, 6, 4, 2, 1 | No fastest-lap point. 2014 Abu Dhabi's double points are not modelled |
+| `modern_no_fl` | Modern, no fastest lap (2010–2018, 2025–) | 25, 18, 15, 12, 10, 8, 6, 4, 2, 1 | No fastest-lap point — it was dropped again after 2024. 2014 Abu Dhabi's double points are not modelled |
 | `points_2003` | Eight-scorer era (2003–2009) | 10, 8, 6, 5, 4, 3, 2, 1 | First system to pay down to P8 |
 | `classic` | Classic (1991–2002) | 10, 6, 4, 3, 2, 1 | Every round counts |
 | `pre_1991` | Pre-1991 (1961–1990) | 9, 6, 4, 3, 2, 1 | Dropped scores (best N results) are **not** modelled |
@@ -309,7 +321,28 @@ points**. The browser rehydrates them with Plotly.js.
 Redis or database-backed caching, and optional `fastf1` qualifying gaps);
 `/race-detail` drills into a single race's results.
 
-**7. AI season report.** `POST /api/simulate-season` repeats steps 2–5, then
+**7. Drivers.** `/drivers` is a page of all-time records — titles, points, wins,
+podiums, poles, rates, single-season bests, teammate dominance and streaks —
+with every season since 1950 rescored under the chosen system (or left as
+officially awarded). `/drivers/{driverRef}` is a career page in the style of
+Basketball-Reference: a season-by-season table (bold where the driver led the
+field, title seasons highlighted, official and rescored points side by side,
+career totals) whose years expand into race logs, career rates, teammate
+head-to-heads, a career comparison against anyone they raced, and charts.
+
+History does not change, so these numbers are not recomputed per request.
+`driver_stats.py` computes them one season at a time, and `driver_stats_store.py`
+keeps each **(points system, season)** block in the app database
+(`driver_season_stats`, `teammate_battles`) next to the fingerprint it was built
+from (`stats_digest`): a hash of that season's own races, results and standings,
+the system's rules and `STATS_VERSION`. On the first Drivers request after a
+restart only blocks whose fingerprint changed are recomputed — importing 2027
+computes 2027, changing a rule in `scoring.py` recomputes that system, and
+everything else is read back as it was. A full build of every season under every
+system takes about 7 seconds; `python scripts/build_driver_stats.py` does it
+ahead of time.
+
+**8. AI season report.** `POST /api/simulate-season` repeats steps 2–5, then
 hands the standings and chart JSON to `season_simulator.py`, which fetches the
 season's Wikipedia page, stores it in the ChromaDB `f1_seasons` collection,
 queries it for relevant context, scrapes up to five season images, prompts
@@ -317,7 +350,7 @@ queries it for relevant context, scrapes up to five season images, prompts
 (summary, standings table, rasterised charts, images) written to `exports/` and
 streamed back as a file download. Expect roughly 30–60 seconds.
 
-**8. Cross-cutting.** Every request passes through the middleware stack (error
+**9. Cross-cutting.** Every request passes through the middleware stack (error
 handling → logging → rate limiting → security headers), and per-route metrics
 are recorded for the Prometheus scrape at `/metrics`.
 
@@ -376,6 +409,7 @@ own `points` column, which is the figure the FIA awarded:
 | 2003–2009 | 2,534 | **0** |
 | 2010–2018 | 3,877 | 10 — all of them the 2014 double-points finale |
 | 2019–2024 | 2,559 | 1 — the 2024 Monaco GP has no fastest-lap data in the dataset |
+| 2025–2026 | 985 | **0** — imported from Jolpica, scored under `modern_no_fl` |
 | 1961–1990 | 10,742 | 7 — ineligible F2 entries |
 
 ---
@@ -495,6 +529,8 @@ to verify that the application boots cleanly.
 3. Click **Calculate Standings** for the recalculated table and charts.
 4. Optionally click **Simulate Season** to generate the AI PDF report (30–60s;
    requires a reachable Ollama server).
+5. Open **Drivers** for all-time records under any points system, and click a
+   name for that driver's career page.
 
 ### API endpoints
 
@@ -503,6 +539,8 @@ to verify that the application boots cleanly.
 | `GET` | `/` | Main application page |
 | `GET` | `/head-to-head` | Head-to-head comparison page |
 | `GET` | `/race-detail` | Race detail page |
+| `GET` | `/drivers` | All-time records page |
+| `GET` | `/drivers/{ref}` | Driver career page |
 | `GET` | `/api/seasons` | All available seasons |
 | `GET` | `/api/points-systems` | Predefined points systems |
 | `POST` | `/api/calculate-standings` | Recalculated standings next to the real result (points, position, wins, podiums, team colour), race winners and charts for a season |
@@ -512,6 +550,10 @@ to verify that the application boots cleanly.
 | `GET` | `/api/head-to-head` | Season head-to-head stats for two drivers |
 | `GET` | `/api/h2h-wikipedia` | Offline driver summaries for a head-to-head |
 | `GET` | `/api/race/{race_id}` | Race detail by race ID |
+| `GET` | `/api/driver-records?system=` | All-time leaderboards; `system` is `official` or a `/api/points-systems` key |
+| `GET` | `/api/driver/{ref}?system=` | Career profile: season rows, totals, teammates, rivals |
+| `GET` | `/api/driver/{ref}/season/{year}` | One driver's race log for a season, with the teammate's result |
+| `GET` | `/api/driver/{ref}/versus/{other}` | Career head-to-head against any driver |
 | `POST` | `/api/simulate-season` | AI season report, returned as a PDF |
 | `GET` | `/health`, `/ready`, `/live`, `/health/detailed` | Health and readiness probes |
 | `GET` | `/metrics` | Prometheus exposition |

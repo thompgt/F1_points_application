@@ -36,7 +36,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Upstream: the Kaggle mirror of the Ergast database, which is where these CSVs
-# came from. Ergast itself was retired at the end of 2024.
+# came from. Ergast itself was retired at the end of 2024; scripts/import_jolpica.py
+# appends 2025 onwards from Jolpica, its community continuation.
 KAGGLE_DATASET = "rohanrao/formula-1-world-championship-1950-2020"
 KAGGLE_URL = f"https://www.kaggle.com/datasets/{KAGGLE_DATASET}"
 

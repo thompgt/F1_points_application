@@ -790,6 +790,20 @@ async def head_to_head(request: Request):
 async def race_detail(request: Request):
     return templates.TemplateResponse(request, 'race_detail.html', {"request": request, "active_tab": "races"})
 
+
+@app.get('/drivers', response_class=HTMLResponse)
+async def drivers_page(request: Request):
+    """All-time records, rescored under any points system."""
+    return templates.TemplateResponse(request, 'drivers.html', {"request": request, "active_tab": "drivers"})
+
+
+@app.get('/drivers/{ref}', response_class=HTMLResponse)
+async def driver_profile_page(request: Request, ref: str):
+    """One driver's career; the page fetches /api/driver/{ref} itself."""
+    return templates.TemplateResponse(
+        request, 'driver_profile.html', {"request": request, "active_tab": "drivers", "driver_ref": ref}
+    )
+
 @app.get("/api/seasons")
 async def get_seasons():
     """Get all available seasons"""
@@ -1252,8 +1266,8 @@ async def get_points_systems():
     """The named points systems, each annotated with its exact range and modifiers.
 
     "Modern (2010-2024)" was one entry covering fifteen seasons that were not
-    scored the same way: 2010-2018 had no fastest-lap point and 2019 onwards
-    does. The eight-scorer system used from 2003 to 2009 was missing entirely,
+    scored the same way: 2010-2018 had no fastest-lap point and 2019-2024
+    did. The eight-scorer system used from 2003 to 2009 was missing entirely,
     leaving seven seasons a user could not select at all.
     """
     return {
@@ -1850,12 +1864,14 @@ async def api_h2h_wikipedia(driver1: int, driver2: int, season: Optional[int] = 
 # import finds a half-initialised main and the app fails to start.
 from routers import (  # noqa: E402
     chat_router,
+    drivers_router,
     simulation_router,
     races_router,
 )
 app.include_router(chat_router)
 app.include_router(simulation_router)
 app.include_router(races_router)
+app.include_router(drivers_router)
 
 
 # Mount FastMCP Server (SSE transport for Cloud Run & remote AI assistants)
