@@ -8,7 +8,8 @@
 
 Steps, in order:
 
-1. Snapshot the CSVs, import the season from Jolpica (scripts/import_jolpica.py).
+1. Snapshot the CSVs, import the season from Jolpica (scripts/import_jolpica.py)
+   and its qualifying times (scripts/import_qualifying.py).
 2. Validate with ``scripts/fetch_data.py --check``; on failure restore the
    snapshot and stop.
 3. Ingest that season's lap-by-lap tyre data (scripts/ingest_fastf1.py).
@@ -82,6 +83,8 @@ def import_season(season: int) -> bool:
         print("Import failed: restoring the snapshot.")
         restore(backup)
         return False
+    if _run("import_qualifying.py", str(season)) != 0:
+        print("No qualifying imported for this season; carrying on.")
     if _run("fetch_data.py", "--check") != 0:
         print("Data check failed after the import: restoring the snapshot.")
         restore(backup)
