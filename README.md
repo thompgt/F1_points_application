@@ -150,6 +150,7 @@ F1_points_application/
 ├── metrics.py                   # Prometheus metric definitions + health collector
 ├── middleware.py                # Error handling, logging, rate limiting, security headers
 ├── validators.py                # Pydantic request/response models and input limits
+├── team_colors.py               # Constructor display colours shared by the UI and charts
 ├── mcp_server.py                # FastMCP server: tools, resources, prompts for AI assistants
 ├── season_simulator.py          # Wikipedia RAG + Ollama + scraping + PDF report
 ├── adjusted_points.py           # Standalone CLI: re-score a season, write adjusted_results.csv
