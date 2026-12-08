@@ -396,3 +396,25 @@ h3 { font-weight: 700; font-size: 18px; letter-spacing: .04em; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- Drivers: records ---------- */
+
+.field-search { flex: 1 1 280px; }
+.record-group { display: flex; flex-direction: column; gap: 12px; }
+#recordsBody { display: flex; flex-direction: column; gap: 32px; }
+.board-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.board .panel-body { gap: 8px; }
+.board h3 { font-size: 17px; }
+.board-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.board-list li {
+  display: grid; grid-template-columns: 28px minmax(0, 1fr) auto auto; gap: 0 10px; align-items: baseline;
+  padding: 7px 0; border-bottom: 1px solid var(--row-line);
+}
+.board-list li:last-child { border-bottom: 0; }
+.board-rank { font: 700 13px var(--f-mono); color: var(--muted); }
+.board-list li.top .board-rank { color: #F2C200; }
+.board-name { font-weight: 600; color: var(--white); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-name:hover { text-decoration: underline; }
+.board-extra { font: 500 11px var(--f-mono); color: var(--muted); white-space: nowrap; }
+.board-value { font: 700 15px var(--f-mono); color: var(--white); text-align: right; white-space: nowrap; }
+.board-official { display: block; font: 500 11px var(--f-mono); color: var(--muted); text-decoration: line-through; }

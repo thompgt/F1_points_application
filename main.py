@@ -790,6 +790,20 @@ async def head_to_head(request: Request):
 async def race_detail(request: Request):
     return templates.TemplateResponse(request, 'race_detail.html', {"request": request, "active_tab": "races"})
 
+
+@app.get('/drivers', response_class=HTMLResponse)
+async def drivers_page(request: Request):
+    """All-time records, rescored under any points system."""
+    return templates.TemplateResponse(request, 'drivers.html', {"request": request, "active_tab": "drivers"})
+
+
+@app.get('/drivers/{ref}', response_class=HTMLResponse)
+async def driver_profile_page(request: Request, ref: str):
+    """One driver's career; the page fetches /api/driver/{ref} itself."""
+    return templates.TemplateResponse(
+        request, 'driver_profile.html', {"request": request, "active_tab": "drivers", "driver_ref": ref}
+    )
+
 @app.get("/api/seasons")
 async def get_seasons():
     """Get all available seasons"""
