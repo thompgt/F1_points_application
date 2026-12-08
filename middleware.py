@@ -354,8 +354,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         return True, None, None
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
-        # Skip rate limiting for health checks
-        if request.url.path in ["/health", "/ready", "/api/health"]:
+        # Skip rate limiting for health checks and static assets. A single page
+        # load pulls a stylesheet and ~10 JS modules; counting those against the
+        # burst limit rejected the page's own API calls on a cold load.
+        if request.url.path in ["/health", "/ready", "/api/health"] or request.url.path.startswith("/static/"):
             return await call_next(request)
         
         client_id = self._get_client_id(request)
@@ -415,10 +417,10 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         # Content Security Policy (adjust as needed)
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
-            "script-src 'self' 'unsafe-inline' 'unsafe-eval' cdn.jsdelivr.net cdn.plot.ly cdnjs.cloudflare.com; "
-            "style-src 'self' 'unsafe-inline' cdn.jsdelivr.net cdnjs.cloudflare.com; "
+            "script-src 'self' 'unsafe-inline' 'unsafe-eval' cdn.plot.ly cdn.jsdelivr.net; "  # jsdelivr: Swagger UI at /api/docs
+            "style-src 'self' 'unsafe-inline' fonts.googleapis.com cdn.jsdelivr.net; "
             "img-src 'self' data: blob:; "
-            "font-src 'self' cdnjs.cloudflare.com; "
+            "font-src 'self' fonts.gstatic.com; "
             "connect-src 'self';"
         )
         

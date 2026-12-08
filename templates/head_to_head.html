@@ -1,324 +1,38 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Head-to-Head Comparison</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
-    <style>
-        body { background: #0f0f0f; color: #fff; font-family: Arial, sans-serif; }
-        .container { padding: 1.5rem; padding-left: 1rem; padding-right: 1rem; max-width: 1440px; }
-        .card { background: #1f1f1f; border: 1px solid rgba(255,255,255,0.06); }
-        .summary { white-space: pre-wrap; line-height: 1.45; color: #ffffff; max-height: 220px; overflow-y: auto; }
-        /* Ensure stats table text is white and doesn't wrap the metric column */
-        #statsTable .table th, #statsTable .table td {
-            color: #ffffff !important;
-            white-space: normal;
-            vertical-align: middle;
-        }
-        #statsTable .table th { width: 44%; }
-        #statsTable .table td { width: 28%; }
-        /* Force card headings and wiki summary text to white for readability */
-        .card h5, #statsCard h5, .card .summary, #wikiSummary {
-            color: #ffffff !important;
-        }
+{% extends "base.html" %}
 
-        /* Slight left shift for the left column cards to improve visual alignment */
-        @media (min-width: 992px) {
-            .col-lg-4.mb-3 { padding-left: 0.4rem; }
-            .col-lg-8 { padding-right: 0.4rem; }
-        }
-        /* Ensure race table headers and cells are white */
-        #raceTable th, #raceTable td {
-            color: #ffffff !important;
-        }
-        #raceTable tbody tr.driver1-ahead td {
-            background-color: rgba(255, 120, 120, 0.18) !important;
-        }
-        #raceTable tbody tr.driver2-ahead td {
-            background-color: rgba(120, 170, 255, 0.18) !important;
-        }
-        #raceTable tbody tr.tie-race td {
-            background-color: rgba(180, 180, 180, 0.14) !important;
-        }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <a href="/" class="btn btn-outline-light mb-3">&larr; Back</a>
-        <h2 id="pageTitle">Head-to-Head</h2>
+{% block title %}Head-to-head — F1 Points Calculator{% endblock %}
 
-        <div class="row mb-3">
-            <div class="col-md-8"></div>
-            <div class="col-md-4 text-end">
-                <button id="refreshBtn" class="btn btn-primary">Refresh</button>
-            </div>
-        </div>
+{% block content %}
+<a class="btn btn-sm btn-ghost" href="/?tab=h2h" id="backLink" style="align-self: flex-start">← Back to head-to-head</a>
 
-        <div class="row">
-            <div class="col-lg-5 mb-3">
-                <div class="card p-3" id="statsCard">
-                    <h5>Statistics</h5>
-                    <div id="statsTable"></div>
-                </div>
-                <div class="card p-3 mt-3">
-                    <h5>AI / Wikipedia Summary</h5>
-                    <div id="wikiSummary" class="summary">Loading...</div>
-                </div>
-            </div>
-            <div class="col-lg-7">
-                <div class="card p-3">
-                    <h5>Race-by-Race</h5>
-                    <div class="btn-group btn-group-sm mb-3" role="group" aria-label="comparison mode">
-                        <button type="button" class="btn btn-outline-light active" id="raceModeBtn">Race Results</button>
-                        <button type="button" class="btn btn-outline-light" id="qualiModeBtn">Quali Results</button>
-                    </div>
-                    <div class="table-responsive"><table class="table table-sm table-dark" id="raceTable"><thead><tr><th>Round</th><th>Race</th><th>Driver 1</th><th>Driver 2</th><th>Winner</th><th>Margin</th></tr></thead><tbody></tbody></table></div>
-                </div>
-                <div class="card p-3 mt-3">
-                    <h5>Cumulative Points Progression</h5>
-                    <div id="h2hCumulativeChart"></div>
-                </div>
-                <div class="card p-3 mt-3">
-                    <h5>Head-to-Head Performance Radar</h5>
-                    <div id="h2hRadarChart"></div>
-                </div>
-            </div>
-        </div>
-
+<section class="verdict" aria-live="polite">
+    <div class="verdict-copy">
+        <div class="tag-row"><span class="tag">Head-to-head</span><span class="tag-meta" id="h2hSeason"></span></div>
+        <h1 id="h2hTitle">Loading…</h1>
     </div>
+</section>
 
-    <script>
-        const params = new URLSearchParams(window.location.search);
-        const driver1 = params.get('driver1');
-        const driver2 = params.get('driver2');
-        const season = params.get('season');
-        let h2hData = null;
-        let comparisonMode = 'race'; // race | quali
+<div class="split">
+    <section class="panel main-col"><div class="panel-body" id="h2hPageResults"></div></section>
+    <div class="side-col">
+        <section class="panel"><div class="panel-body">
+            <h2>Points, round by round</h2>
+            <div id="h2hCumulativeChart" class="chart"></div>
+        </div></section>
+        <section class="panel"><div class="panel-body">
+            <h2>Profile</h2>
+            <p class="fine">Scores out of 100 against the field that season.</p>
+            <div id="h2hRadarChart" class="chart"></div>
+        </div></section>
+        <section class="panel"><div class="panel-body">
+            <h2>Background</h2>
+            <p class="note" id="wikiSummary" style="white-space: pre-wrap">Loading…</p>
+            <p class="fine">From Wikipedia.</p>
+        </div></section>
+    </div>
+</div>
+{% endblock %}
 
-        document.addEventListener('DOMContentLoaded', () => {
-            if (!driver1 || !driver2) {
-                document.getElementById('pageTitle').textContent = 'Head-to-Head (invalid drivers)';
-                return;
-            }
-            document.getElementById('refreshBtn').addEventListener('click', loadAll);
-            document.getElementById('raceModeBtn').addEventListener('click', () => setComparisonMode('race'));
-            document.getElementById('qualiModeBtn').addEventListener('click', () => setComparisonMode('quali'));
-            loadWikiSummary();
-            loadAll();
-        });
-
-        async function loadAll(){
-            await loadH2H();
-        }
-
-        function setComparisonMode(mode) {
-            comparisonMode = mode;
-            document.getElementById('raceModeBtn').classList.toggle('active', mode === 'race');
-            document.getElementById('qualiModeBtn').classList.toggle('active', mode === 'quali');
-            if (h2hData) renderRaceTable(h2hData);
-        }
-
-        function constructorColor(name, fallback){
-            if (!name) return fallback;
-            const n = String(name).toLowerCase();
-            if (n.includes('red bull')) return '#1E5BC6';
-            if (n.includes('mercedes')) return '#00D2BE';
-            if (n.includes('ferrari')) return '#DC0000';
-            if (n.includes('mclaren')) return '#FF8700';
-            if (n.includes('aston martin')) return '#006F62';
-            if (n.includes('alpine')) return '#0090FF';
-            if (n.includes('williams')) return '#005AFF';
-            if (n.includes('alphatauri') || n.includes('rb')) return '#2B4562';
-            if (n.includes('sauber') || n.includes('alfa romeo')) return '#900000';
-            if (n.includes('haas')) return '#B6BABD';
-            return fallback;
-        }
-
-        function rgba(hex, alpha){
-            const h = hex.replace('#', '');
-            const bigint = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16);
-            const r = (bigint >> 16) & 255;
-            const g = (bigint >> 8) & 255;
-            const b = bigint & 255;
-            return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-        }
-
-        async function loadH2H(){
-            try{
-                const resp = await fetch(`/api/head-to-head?driver1_id=${driver1}&driver2_id=${driver2}&season=${season}&mode=season`);
-                if(!resp.ok) throw new Error('Failed to load');
-                h2hData = await resp.json();
-                renderStats(h2hData);
-                renderRaceTable(h2hData);
-                renderRadarChart(h2hData);
-            }catch(e){
-                console.error(e);
-                document.getElementById('statsTable').textContent = 'Error loading data';
-                return;
-            }
-
-            try{
-                if(h2hData.cumulative_chart){
-                    const cum = JSON.parse(h2hData.cumulative_chart);
-                    Plotly.newPlot('h2hCumulativeChart', cum.data || [], cum.layout || {});
-                }
-            }catch(e){
-                console.warn('cumulative chart load failed', e);
-            }
-        }
-
-        function renderStats(data){
-            const statsDiv = document.getElementById('statsTable');
-            const d1 = data.driver1_stats;
-            const d2 = data.driver2_stats;
-
-            function fmtNumber(v, decimals){
-                if (v === null || v === undefined || v === 'N/A') return 'N/A';
-                const n = Number(v);
-                if (Number.isNaN(n)) return v;
-                return n.toFixed(decimals);
-            }
-
-            const rows = [
-                ['Metric', d1.driver_name, d2.driver_name],
-                ['Wins', d1.wins ?? 'N/A', d2.wins ?? 'N/A'],
-                ['Podiums', d1.podiums ?? 'N/A', d2.podiums ?? 'N/A'],
-                ['Poles', d1.poles ?? 'N/A', d2.poles ?? 'N/A'],
-                ['Points', (d1.total_points!=null)? Number(d1.total_points).toFixed(0) : 'N/A', (d2.total_points!=null)? Number(d2.total_points).toFixed(0) : 'N/A'],
-                ['DNFs', d1.dnfs ?? 'N/A', d2.dnfs ?? 'N/A'],
-                ['Avg Grid', (d1.avg_grid!=null)? fmtNumber(d1.avg_grid,1) : 'N/A', (d2.avg_grid!=null)? fmtNumber(d2.avg_grid,1) : 'N/A'],
-                ['Average Finish', (d1.avg_finish!=null)? fmtNumber(d1.avg_finish,2) : 'N/A', (d2.avg_finish!=null)? fmtNumber(d2.avg_finish,2) : 'N/A'],
-                ['Avg Grid Gap to Teammate', (d1.avg_grid_gap_to_teammate!=null)? fmtNumber(d1.avg_grid_gap_to_teammate,3) : 'N/A', (d2.avg_grid_gap_to_teammate!=null)? fmtNumber(d2.avg_grid_gap_to_teammate,3) : 'N/A']
-            ];
-
-            let html = '<table class="table table-sm table-dark mb-0"><tbody>';
-            rows.forEach(r => { html += `<tr><th>${r[0]}</th><td>${r[1]}</td><td>${r[2]}</td></tr>`; });
-            html += '</tbody></table>';
-            statsDiv.innerHTML = html;
-        }
-
-        function renderRaceTable(data){
-            const tbody = document.querySelector('#raceTable tbody');
-            tbody.innerHTML = '';
-
-            const rows = (data.race_by_race || []).slice().sort((a, b) => (a.round ?? 999) - (b.round ?? 999));
-            rows.forEach(r => {
-                const tr = document.createElement('tr');
-
-                const isRace = comparisonMode === 'race';
-                const p1 = isRace ? r.driver1_race_position : r.driver1_quali_position;
-                const p2 = isRace ? r.driver2_race_position : r.driver2_quali_position;
-                const winner = isRace ? r.winner_race : r.winner_quali;
-                const winnerDriver = isRace ? r.winner_driver_race : r.winner_driver_quali;
-                const marginText = isRace
-                    ? ((r.race_margin_seconds !== null && r.race_margin_seconds !== undefined) ? `${r.race_margin_seconds}s` : 'N/A')
-                    : ((r.quali_margin_positions !== null && r.quali_margin_positions !== undefined) ? `${r.quali_margin_positions} grid spots` : 'N/A');
-
-                if (winnerDriver === 'driver1') {
-                    tr.classList.add('driver1-ahead');
-                    const color = constructorColor(r.driver1_constructor, '#ff7a7a');
-                    tr.style.backgroundColor = rgba(color, 0.16);
-                } else if (winnerDriver === 'driver2') {
-                    tr.classList.add('driver2-ahead');
-                    const color = constructorColor(r.driver2_constructor, '#7aa8ff');
-                    tr.style.backgroundColor = rgba(color, 0.16);
-                } else if (winnerDriver === 'tie') {
-                    tr.classList.add('tie-race');
-                }
-
-                tr.innerHTML = `<td>${r.round ?? '-'}</td><td>${r.race_name}</td><td>${p1 || 'DNF'}</td><td>${p2 || 'DNF'}</td><td>${winner || 'N/A'}</td><td>${marginText}</td>`;
-                tbody.appendChild(tr);
-            });
-        }
-
-        function renderRadarChart(data){
-            try {
-                const d1 = data.driver1_stats || {};
-                const d2 = data.driver2_stats || {};
-                const s1 = d1.radar_scores || {};
-                const s2 = d2.radar_scores || {};
-                const categories = [
-                    'Avg Finish<br>(Race Pace)',
-                    'Avg Quali<br>(Raw Pace)',
-                    'Net Positions Gained<br>(Race Craft)',
-                    'Consistency<br>(Low Variance)',
-                    'Teammate Dominance<br>(% Points)',
-                    'Clutchness'
-                ];
-                if (!categories.length) return;
-
-                const keyMap = {
-                    'Avg Finish<br>(Race Pace)': 'Avg Finish (Race Pace)',
-                    'Avg Quali<br>(Raw Pace)': 'Avg Quali (Raw Pace)',
-                    'Net Positions Gained<br>(Race Craft)': 'Net Positions Gained (Race Craft)',
-                    'Consistency<br>(Low Variance)': 'Consistency (Low Variance)',
-                    'Teammate Dominance<br>(% Points)': 'Teammate Dominance (%)',
-                    'Clutchness': 'Clutchness'
-                };
-
-                const r1 = categories.map(c => Number(s1[keyMap[c]] ?? 50));
-                const r2 = categories.map(c => Number(s2[keyMap[c]] ?? 50));
-
-                const trace1 = {
-                    type: 'scatterpolar',
-                    r: r1,
-                    theta: categories,
-                    fill: 'toself',
-                    name: d1.driver_name || 'Driver 1',
-                    line: { color: '#ff7a7a' },
-                    fillcolor: 'rgba(255, 122, 122, 0.25)'
-                };
-
-                const trace2 = {
-                    type: 'scatterpolar',
-                    r: r2,
-                    theta: categories,
-                    fill: 'toself',
-                    name: d2.driver_name || 'Driver 2',
-                    line: { color: '#7aa8ff' },
-                    fillcolor: 'rgba(122, 168, 255, 0.25)'
-                };
-
-                const layout = {
-                    polar: {
-                        radialaxis: {
-                            visible: true,
-                            range: [0, 100],
-                            showticklabels: false,
-                            ticks: '',
-                            gridcolor: 'rgba(255,255,255,0.2)'
-                        },
-                        angularaxis: {
-                            tickfont: { color: '#fff', size: 10 },
-                            gridcolor: 'rgba(255,255,255,0.2)'
-                        }
-                    },
-                    showlegend: true,
-                    height: 460,
-                    paper_bgcolor: 'rgba(0,0,0,0)',
-                    plot_bgcolor: 'rgba(0,0,0,0)',
-                    font: { color: '#fff' },
-                    margin: { t: 20, r: 20, b: 20, l: 20 }
-                };
-
-                Plotly.newPlot('h2hRadarChart', [trace1, trace2], layout);
-            } catch (e) {
-                console.warn('radar chart load failed', e);
-            }
-        }
-
-        async function loadWikiSummary(){
-            try{
-                const resp = await fetch(`/api/h2h-wikipedia?driver1=${driver1}&driver2=${driver2}&season=${season}`);
-                if(!resp.ok) throw new Error('wiki fetch failed');
-                const data = await resp.json();
-                document.getElementById('wikiSummary').textContent = data.summary || 'No summary available';
-            }catch(e){
-                document.getElementById('wikiSummary').textContent = 'Could not fetch Wikipedia summary';
-            }
-        }
-    </script>
-</body>
-</html>
+{% block scripts %}
+<script type="module" src="/static/js/h2h-page.js"></script>
+{% endblock %}

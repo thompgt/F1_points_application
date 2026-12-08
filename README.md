@@ -92,9 +92,17 @@ implementation, not a copy per entry point.)*
   through Kaleido.
 
 **Frontend / visualisation**
+- **Race-control UI** with no CSS framework: one page with Standings, Title
+  fight, Races, Head-to-head and What-if views under a shared season / points
+  system strip. The standings lead with the comparison: a "title changes hands"
+  verdict and a timing tower showing real vs recalculated points and places
+  gained or lost. Season, system and view live in the URL, so a result is a
+  shareable link. Styles in `static/css/app.css`, behaviour in small ES modules
+  under `static/js/`.
 - **Plotly** figures built server-side and serialised via `PlotlyJSONEncoder`,
-  rehydrated by Plotly.js in the browser; Bootstrap 5 templates for the season,
-  head-to-head and race-detail pages.
+  with every line coloured by team (`team_colors.py`; teammates share a colour
+  and differ by dash). The page applies its dark theme in the browser, so the
+  PDF report can render the same figures on white.
 
 **Operations**
 - **Docker Compose** for MySQL 8.4 (healthcheck, named volume, env-driven
@@ -150,6 +158,7 @@ F1_points_application/
 ├── metrics.py                   # Prometheus metric definitions + health collector
 ├── middleware.py                # Error handling, logging, rate limiting, security headers
 ├── validators.py                # Pydantic request/response models and input limits
+├── team_colors.py               # Constructor display colours shared by the UI and charts
 ├── mcp_server.py                # FastMCP server: tools, resources, prompts for AI assistants
 ├── season_simulator.py          # Wikipedia RAG + Ollama + scraping + PDF report
 ├── adjusted_points.py           # Standalone CLI: re-score a season, write adjusted_results.csv
@@ -161,7 +170,8 @@ F1_points_application/
 │   ├── seed_bigquery.py         # CSV -> Google Cloud BigQuery ETL seeder (clustered)
 │   ├── sync_gcs.py              # Cloud Storage synchronization & inspection utility
 │   └── migrate_sqlite_to_postgres.py
-├── templates/                   # index.html, head_to_head.html, race_detail.html
+├── templates/                   # base.html shell, index.html, head_to_head.html, race_detail.html
+├── static/                      # css/app.css and the page's ES modules in js/
 ├── tests/                       # pytest suite (test_points, test_api, test_mcp, test_gcs)
 ├── images/                      # Charts used in this README
 ├── docker-compose.yml           # MySQL 8.4
@@ -495,7 +505,7 @@ to verify that the application boots cleanly.
 | `GET` | `/race-detail` | Race detail page |
 | `GET` | `/api/seasons` | All available seasons |
 | `GET` | `/api/points-systems` | Predefined points systems |
-| `POST` | `/api/calculate-standings` | Recalculated standings + charts for a season |
+| `POST` | `/api/calculate-standings` | Recalculated standings next to the real result (points, position, wins, podiums, team colour), race winners and charts for a season |
 | `GET` | `/api/races?season=` | Races in a season |
 | `POST` | `/api/race-results` | Detailed results for one race |
 | `GET` | `/api/drivers` | Drivers, optionally filtered by season |

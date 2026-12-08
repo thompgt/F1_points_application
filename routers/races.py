@@ -11,6 +11,7 @@ from validators import RaceResultsRequest
 from middleware import get_logger
 from dependencies import get_db_session, get_f1_data
 from db import Race, store_races
+from team_colors import team_color
 
 logger = get_logger("f1_calculator.races")
 router = APIRouter(tags=["Races"])
@@ -134,6 +135,7 @@ async def get_race_results(
                 "surname": row.get('surname', ''),
                 "constructor": row.get('constructor', ''),
                 "constructor_name": row.get('constructor', ''),
+                "team_color": team_color(row.get('constructor', '')),
                 "points": float(row.get('points', 0)),
                 "grid": int(row['grid']) if pd.notna(row.get('grid')) else None,
                 "final_time": final_time,

@@ -282,13 +282,17 @@ def test_empty_season_returns_an_empty_frame():
 # ---------------------------------------------------------------------------
 
 def test_an_explicit_modern_array_is_not_labelled_custom():
-    """Posting the exact default array by hand used to come back as 'Custom'."""
-    assert points_system_label(list(DEFAULT_POINTS)) == points_system_label(None)
+    """Posting the exact default array by hand used to come back as 'Custom'.
+
+    It is named after the positions-only modern system: a bare array gets no
+    fastest-lap point, so calling it the fastest-lap variant would mislabel it.
+    """
+    assert points_system_label(list(DEFAULT_POINTS)) == "Modern (2010-2018)"
 
 
 def test_trailing_zeros_do_not_make_a_system_custom():
     """An eleven-element array whose last entry is 0 is the ten-element system."""
-    assert points_system_label(DEFAULT_POINTS + [0]) == points_system_label(None)
+    assert points_system_label(DEFAULT_POINTS + [0]) == "Modern (2010-2018)"
 
 
 def test_a_genuinely_different_array_is_custom():

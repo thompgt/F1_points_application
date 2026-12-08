@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.requests import Request
@@ -43,6 +44,7 @@ from health import router as health_router
 from prometheus_fastapi_instrumentator import Instrumentator
 import metrics
 import scoring
+from team_colors import team_color
 import gcs_storage
 
 # Optional Redis
@@ -128,8 +130,8 @@ Instrumentator(
     excluded_handlers=["/metrics"],  # don't let the scrape inflate its own numbers
 ).instrument(app).expose(app, include_in_schema=False)
 
-# Mount static files and templates
-#app.mount("/static", StaticFiles(directory="static"), name="static")
+# Static assets (CSS, JS) and server-rendered page templates
+app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
 DEFAULT_POINTS = scoring.DEFAULT_POINTS
 
@@ -298,6 +300,37 @@ def build_enriched_results(points_system=None, season=None):
     return _build_enriched_results(rules, season).copy()
 
 
+_TEAMMATE_DASHES = ('solid', 'dash', 'dot', 'dashdot')
+
+
+def _style_traces_by_team(traces, frame, label_col):
+    """Colour each trace by its team; teammates share the colour, not the dash.
+
+    ``traces`` must already be in championship order, so the team leader gets
+    the solid line. A trace's label is matched to the constructor the driver
+    drove for most often in ``frame``. Frames without constructor names (some
+    test fixtures) are left alone. Only colour and dash are set: the page and
+    the PDF report each apply their own background and fonts.
+    """
+    if 'constructor_name' not in frame.columns or label_col not in frame.columns:
+        return traces
+    named = frame.dropna(subset=['constructor_name'])
+    if named.empty:
+        return traces
+    primary = named.groupby(label_col)['constructor_name'].agg(lambda s: s.mode().iloc[0])
+    used = {}
+    for trace in traces:
+        constructor = primary.get(trace['name'].split(': ', 1)[-1]) if label_col != 'constructor_name' else trace['name']
+        if constructor is None:
+            continue
+        nth = used.get(constructor, 0)
+        used[constructor] = nth + 1
+        color = team_color(constructor)
+        trace['line'] = {**trace.get('line', {}), 'color': color, 'dash': _TEAMMATE_DASHES[nth % len(_TEAMMATE_DASHES)]}
+        trace['marker'] = {**trace.get('marker', {}), 'color': color}
+    return traces
+
+
 def create_title_fight_chart(adjusted_results_with_races, season_year, points_system_name):
     """Create a Title Fight chart showing drivers within 10% of the champion, or the runner-up if none qualify."""
     season_results = adjusted_results_with_races[adjusted_results_with_races['year'] == season_year]
@@ -348,6 +381,8 @@ def create_title_fight_chart(adjusted_results_with_races, season_year, points_sy
             'marker': {'symbol': 'circle'},
             'line': {'dash': 'solid'}
         })
+
+    _style_traces_by_team(traces, season_results_filtered, 'driver_label')
 
     layout = {
         'title': f'Title Fight: Cumulative Points for Top Contenders in {season_year} ({points_system_name})',
@@ -445,6 +480,7 @@ def create_cumulative_points_chart(adjusted_results_with_races, season_year, poi
             'marker': {'symbol': 'circle'},
             'line': {'dash': 'solid'}
         })
+    _style_traces_by_team(traces, season_results_filtered, 'driver_label')
 
     layout = fig.to_dict().get('layout', {})
     return json.dumps({'data': traces, 'layout': layout}, cls=PlotlyJSONEncoder)
@@ -503,6 +539,7 @@ def create_what_if_battle_chart(promoted_results_with_races, top_10_driver_ids, 
             'marker': {'symbol': 'circle', 'size': 6, 'color': color},
             'line': {'color': color, 'width': 2.5}
         })
+    _style_traces_by_team(traces, season_results, 'driver_label')
 
     layout = {
         'title': f'What-If Championship Battle: New Top 10 Drivers ({season_year} - {points_system_name})',
@@ -571,12 +608,15 @@ def create_points_distribution_chart(standings, season_year, points_system_name)
     # Build serializable bar trace and layout
     x = top_standings['driver_name'].tolist()
     y = top_standings['adjusted_points'].astype(float).tolist()
-    traces = [{
+    bar = {
         'x': x,
         'y': y,
         'type': 'bar',
         'text': y
-    }]
+    }
+    if 'constructor_name' in top_standings.columns:
+        bar['marker'] = {'color': [team_color(c) for c in top_standings['constructor_name']]}
+    traces = [bar]
     layout = fig.to_dict().get('layout', {})
     return json.dumps({'data': traces, 'layout': layout}, cls=PlotlyJSONEncoder)
 
@@ -640,6 +680,7 @@ def create_constructors_cumulative_chart(adjusted_results_with_races, season_yea
             'marker': {'symbol': 'circle'},
             'line': {'dash': 'solid'}
         })
+    _style_traces_by_team(traces, constructor_filtered, 'constructor_name')
 
     layout = fig.to_dict().get('layout', {})
     return json.dumps({'data': traces, 'layout': layout}, cls=PlotlyJSONEncoder)
@@ -726,7 +767,8 @@ def create_race_results_timeline_chart(adjusted_results_with_races, season_year,
             'marker': {'symbol': 'circle'},
             'line': {'dash': 'solid'}
         })
-    
+    _style_traces_by_team(traces, season_results, 'driver_label')
+
     layout = fig.to_dict().get('layout', {})
     return json.dumps({'data': traces, 'layout': layout}, cls=PlotlyJSONEncoder)
 
@@ -734,18 +776,19 @@ def create_race_results_timeline_chart(adjusted_results_with_races, season_year,
 @app.get("/", response_class=HTMLResponse)
 async def read_root(request: Request):
     """Serve the main page"""
-    return templates.TemplateResponse(request, "index.html", {"request": request})
+    tab = request.query_params.get("tab", "standings")
+    return templates.TemplateResponse(request, "index.html", {"request": request, "active_tab": tab})
 
 
 @app.get('/head-to-head', response_class=HTMLResponse)
 async def head_to_head(request: Request):
     """Serve the head-to-head comparison page"""
-    return templates.TemplateResponse(request, 'head_to_head.html', {"request": request})
+    return templates.TemplateResponse(request, 'head_to_head.html', {"request": request, "active_tab": "h2h"})
 
 
 @app.get('/race-detail', response_class=HTMLResponse)
 async def race_detail(request: Request):
-    return templates.TemplateResponse(request, 'race_detail.html', {"request": request})
+    return templates.TemplateResponse(request, 'race_detail.html', {"request": request, "active_tab": "races"})
 
 @app.get("/api/seasons")
 async def get_seasons():
@@ -761,6 +804,69 @@ async def get_seasons():
     except Exception as e:
         logger.exception(f"Error loading seasons: {e}")
         raise HTTPException(status_code=500, detail="Internal server error")
+
+def _official_standings(season_year: int) -> pd.DataFrame:
+    """The championship as the FIA actually scored it, from driver_standings.
+
+    driver_standings carries a running table after every round; the row for
+    the season's final round is the official result, dropped scores and all.
+    Empty when the dataset has no standings for that season.
+    """
+    _, races, drivers, _, _, driver_standings = load_data()
+    season_races = races[races['year'] == season_year]
+    if season_races.empty:
+        return pd.DataFrame(columns=['surname', 'forename', 'official_points', 'official_position'])
+    last_race_id = season_races.sort_values('round')['raceId'].iloc[-1]
+    final = driver_standings[driver_standings['raceId'] == last_race_id]
+    final = final.merge(drivers[['driverId', 'surname', 'forename']], on='driverId')
+    return final.rename(columns={'points': 'official_points', 'position': 'official_position'})[
+        ['surname', 'forename', 'official_points', 'official_position']
+    ]
+
+
+def _season_result_counts(season_rows: pd.DataFrame) -> pd.DataFrame:
+    """Wins and podiums per driver, counting classified finishes only."""
+    place = scoring.classified_position(season_rows)
+    counts = season_rows.assign(
+        wins=(place == 1).fillna(False).astype(int),
+        podiums=(place <= 3).fillna(False).astype(int),
+    )
+    return counts.groupby(['surname', 'forename'], as_index=False)[['wins', 'podiums']].sum()
+
+
+def _race_winners(season_rows: pd.DataFrame) -> list:
+    """One entry per round: who won it and for which team, in round order."""
+    winners = season_rows[(scoring.classified_position(season_rows) == 1).fillna(False)]
+    order_col = 'round' if 'round' in winners.columns else 'raceId'
+    # Shared drives in the 1950s can put two drivers on the top step; keep one.
+    winners = winners.sort_values(order_col).drop_duplicates(subset=['raceId'])
+    return [
+        {
+            "round": int(row[order_col]) if order_col == 'round' else None,
+            "raceId": int(row['raceId']),
+            "race_name": row['name'],
+            "forename": row['forename'],
+            "surname": row['surname'],
+            "constructor_name": row['constructor_name'],
+            "team_color": team_color(row['constructor_name']),
+        }
+        for _, row in winners.iterrows()
+    ]
+
+
+def _with_real_result(standings: pd.DataFrame, season_rows: pd.DataFrame, season_year: int) -> pd.DataFrame:
+    """Add the real result, wins, podiums and team colour to a standings frame.
+
+    The page's whole point is the comparison, so each row carries what the
+    driver actually scored and where they actually finished next to the
+    recalculated numbers. JSON can't carry NaN, so missing values become None.
+    """
+    standings = standings.merge(_official_standings(season_year), on=['surname', 'forename'], how='left')
+    standings = standings.merge(_season_result_counts(season_rows), on=['surname', 'forename'], how='left')
+    standings['team_color'] = standings.get('constructor_name', pd.Series(dtype=object)).map(team_color)
+    standings[['wins', 'podiums']] = standings[['wins', 'podiums']].fillna(0).astype(int)
+    return standings.astype(object).where(standings.notna(), None)
+
 
 @app.post("/api/calculate-standings")
 async def calculate_standings_api(request: StandingsRequest):
@@ -798,7 +904,10 @@ async def calculate_standings_api(request: StandingsRequest):
         
         if standings.empty:
             raise HTTPException(status_code=404, detail=f"No data found for season {request.season_year}")
-        
+
+        standings = _with_real_result(standings, season_rows, request.season_year)
+        race_winners = _race_winners(season_rows)
+
         # Create visualizations. The label is baked into every chart title and the
         # PDF, so it has to name what was actually applied -- comparing against the
         # resolved list made an explicitly-posted modern array read as "Custom".
@@ -815,6 +924,7 @@ async def calculate_standings_api(request: StandingsRequest):
             "cumulative_chart": cumulative_chart,
             "distribution_chart": distribution_chart,
             "constructors_cumulative_chart": constructors_cumulative_chart,
+            "race_winners": race_winners,
             "points_system": points_system,
             "points_system_name": points_system_name
         }

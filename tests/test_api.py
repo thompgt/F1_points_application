@@ -172,6 +172,16 @@ def test_race_results_api():
         assert 'race_name' in data
 
 
+def test_race_results_rows_carry_a_team_colour():
+    from team_colors import team_color
+
+    resp = client.post('/api/race-results', json={"season_year": 1988, "race_id": 383})
+    assert resp.status_code == 200
+    winner = resp.json()['results'][0]
+    assert winner['surname'] == 'Berger'
+    assert winner['team_color'] == team_color('Ferrari')
+
+
 def test_race_results_requires_race_number_or_id():
     resp = client.post('/api/race-results', json={"season_year": 2009})
     assert resp.status_code == 422
@@ -440,3 +450,80 @@ def test_unparseable_trusted_proxy_entries_are_dropped_not_trusted():
     limiter = _limiter('not-a-network, 10.0.0.0/8')
     assert limiter._peer_is_trusted_proxy('10.1.2.3') is True
     assert limiter._peer_is_trusted_proxy('203.0.113.9') is False
+
+
+def test_standings_carry_the_real_result_alongside_the_recalculated_one():
+    """1988 is the season the redesigned page leads with.
+
+    Under modern points Prost beats Senna; officially Senna won 90-87 because
+    only the best 11 scores counted. Each row has to carry both sides of that,
+    plus wins, podiums and a team colour, or the comparison can't be drawn.
+    """
+    resp = client.post(
+        '/api/calculate-standings',
+        json={"season_year": 1988, "points_system": [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+
+    prost, senna = data['standings'][:2]
+    assert (prost['surname'], prost['adjusted_points']) == ('Prost', 301.0)
+    assert (prost['official_position'], prost['official_points']) == (2, 87.0)
+    assert (senna['surname'], senna['official_position'], senna['official_points']) == ('Senna', 1, 90.0)
+    assert (prost['wins'], prost['podiums']) == (7, 14)
+    assert (senna['wins'], senna['podiums']) == (8, 11)
+    assert prost['team_color'].startswith('#')
+
+    winners = data['race_winners']
+    assert len(winners) == 16
+    assert [w['round'] for w in winners] == list(range(1, 17))
+    assert winners[11]['surname'] == 'Berger'  # Monza
+    assert all(isinstance(w['raceId'], int) for w in winners)
+
+
+def test_chart_lines_are_coloured_by_team_with_teammates_dashed():
+    import json
+
+    import main
+    from team_colors import team_color
+
+    frame = main.build_enriched_results([25, 18, 15, 12, 10, 8, 6, 4, 2, 1], season=1988)
+    chart = json.loads(main.create_title_fight_chart(frame, 1988, "Modern"))
+    lines = {trace['name']: trace['line'] for trace in chart['data']}
+
+    assert lines['A. Prost'] == {'dash': 'solid', 'color': team_color('McLaren')}
+    assert lines['A. Senna'] == {'dash': 'dash', 'color': team_color('McLaren')}
+
+
+def test_static_assets_are_served():
+    resp = client.get('/static/css/app.css')
+    assert resp.status_code == 200
+    assert 'text/css' in resp.headers['content-type']
+
+
+def test_static_assets_do_not_use_up_the_burst_limit():
+    """A page load fetches a stylesheet and ~10 JS modules before its API calls.
+
+    With those counted, a cold load hit the 10-per-second burst limit and the
+    page's own requests were rejected.
+    """
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from middleware import RateLimitMiddleware
+
+    app = FastAPI()
+    app.add_middleware(RateLimitMiddleware, burst_limit=3)
+
+    @app.get('/static/{name}')
+    def asset(name: str):
+        return {'name': name}
+
+    @app.get('/api/thing')
+    def thing():
+        return {'ok': True}
+
+    limited = TestClient(app)
+    for i in range(10):
+        assert limited.get(f'/static/file{i}.js').status_code == 200
+    assert limited.get('/api/thing').status_code == 200
