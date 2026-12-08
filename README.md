@@ -199,11 +199,19 @@ python scripts/fetch_data.py                     # what's present, what isn't
 python scripts/fetch_data.py --check             # exit 1 if a required CSV is bad
 python scripts/fetch_data.py --fetch-optional    # pull the bulk CSVs from Kaggle
 python scripts/fetch_data.py --regenerate-adjusted
+python scripts/import_jolpica.py                 # add 2025 to the current season from Jolpica
 ```
 
-Upstream is the [Kaggle mirror of the Ergast
+Upstream for 1950–2024 is the [Kaggle mirror of the Ergast
 database](https://www.kaggle.com/datasets/rohanrao/formula-1-world-championship-1950-2020);
-Ergast itself was retired at the end of 2024.
+Ergast itself was retired at the end of 2024. Seasons from 2025 come from
+[Jolpica](https://github.com/jolpica/jolpica-f1), the community continuation of
+the Ergast API: `scripts/import_jolpica.py` pulls races, results and per-round
+driver standings, maps Jolpica's driver and constructor refs onto the existing
+numeric ids, and appends rows in the same format. Re-run it during a season to
+pick up new rounds — the requested seasons are rebuilt with their raceIds kept.
+It writes the CSVs only, so re-seed the database (`scripts/seed_mysql.py --force`,
+`scripts/seed_bigquery.py`) if the app reads from one.
 
 > **Note on repository size.** These files were untracked going forward with
 > `git rm --cached`; **they are still present in the git history**, so a full
@@ -243,7 +251,7 @@ table is a rebuildable cache.
 | Key | Name | Scale | Modifiers |
 |---|---|---|---|
 | `modern` | Modern with fastest lap (2019–2024) | 25, 18, 15, 12, 10, 8, 6, 4, 2, 1 | +1 for fastest lap if classified in the top ten; sprint payouts defined but no sprint dataset ships |
-| `modern_no_fl` | Modern (2010–2018) | 25, 18, 15, 12, 10, 8, 6, 4, 2, 1 | No fastest-lap point. 2014 Abu Dhabi's double points are not modelled |
+| `modern_no_fl` | Modern, no fastest lap (2010–2018, 2025–) | 25, 18, 15, 12, 10, 8, 6, 4, 2, 1 | No fastest-lap point — it was dropped again after 2024. 2014 Abu Dhabi's double points are not modelled |
 | `points_2003` | Eight-scorer era (2003–2009) | 10, 8, 6, 5, 4, 3, 2, 1 | First system to pay down to P8 |
 | `classic` | Classic (1991–2002) | 10, 6, 4, 3, 2, 1 | Every round counts |
 | `pre_1991` | Pre-1991 (1961–1990) | 9, 6, 4, 3, 2, 1 | Dropped scores (best N results) are **not** modelled |
@@ -376,6 +384,7 @@ own `points` column, which is the figure the FIA awarded:
 | 2003–2009 | 2,534 | **0** |
 | 2010–2018 | 3,877 | 10 — all of them the 2014 double-points finale |
 | 2019–2024 | 2,559 | 1 — the 2024 Monaco GP has no fastest-lap data in the dataset |
+| 2025–2026 | 985 | **0** — imported from Jolpica, scored under `modern_no_fl` |
 | 1961–1990 | 10,742 | 7 — ineligible F2 entries |
 
 ---
