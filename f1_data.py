@@ -1,0 +1,208 @@
+"""Loading the F1 datasets and building the points-adjusted results frame."""
+
+import os
+import time
+from functools import lru_cache
+from pathlib import Path
+from typing import Optional
+
+import pandas as pd
+
+import metrics
+import scoring
+from db import engine
+from middleware import get_logger
+
+logger = get_logger("data")
+
+
+
+DEFAULT_POINTS = scoring.DEFAULT_POINTS
+
+# What "no points_system supplied" means. Not just the array: the modern era also
+# pays a point for the fastest lap, so the default has to carry that modifier or
+# every 2019-2024 season comes out short.
+DEFAULT_RULES = scoring.resolve_points_system("modern")
+
+# Note: Request models (StandingsRequest, SimulateSeasonRequest, etc.) are now in validators.py
+
+# The six datasets every endpoint is built on. Table name == CSV basename.
+DATA_TABLES = ('results', 'races', 'drivers', 'seasons', 'constructors', 'driver_standings')
+
+
+def _load_from_bigquery(dataset_name: str, project_id: Optional[str] = None):
+    """Read the F1 datasets out of Google Cloud BigQuery.
+
+    Raises if the client fails or any table is empty so the caller can fall back.
+    """
+    from google.cloud import bigquery
+    client = bigquery.Client(project=project_id)
+    frames = []
+    prefix = f"`{project_id}.{dataset_name}`" if project_id else f"`{dataset_name}`"
+    for table in DATA_TABLES:
+        query = f"SELECT * FROM {prefix}.{table}"
+        query_job = client.query(query)
+        df = query_job.to_dataframe()
+        if df.empty:
+            raise ValueError(f"BigQuery table '{table}' is empty")
+        frames.append(df)
+    return frames
+
+
+def _load_from_database():
+    """Read the F1 datasets out of the configured database (MySQL by default).
+
+    Raises if any table is missing or empty so the caller can fall back to CSVs.
+    """
+    frames = []
+    with engine.connect() as conn:
+        for table in DATA_TABLES:
+            df = pd.read_sql_table(table, conn)
+            if df.empty:
+                raise ValueError(f"table '{table}' is empty -- run scripts/seed_mysql.py")
+            frames.append(df)
+    return frames
+
+
+def _load_from_csv():
+    """Read the F1 datasets from the seed CSVs in the repo."""
+    # Kaggle's exports use a literal \N for missing values.
+    return [pd.read_csv(f'{table}.csv', na_values=['\\N']) for table in DATA_TABLES]
+
+
+@lru_cache(maxsize=1)
+def _load_data_cached():
+    """Load all necessary F1 datasets.
+
+    Fallback sequence:
+      1. Google Cloud BigQuery (if BIGQUERY_DATASET environment variable is set)
+      2. Relational database (MySQL or PostgreSQL via DATABASE_URL)
+      3. Seed CSV files (zero-configuration local / CI fallback)
+    """
+    bq_dataset = os.getenv("BIGQUERY_DATASET")
+    if bq_dataset:
+        try:
+            frames = _load_from_bigquery(bq_dataset, os.getenv("GCP_PROJECT_ID"))
+            logger.info(f"Loaded F1 datasets from Google Cloud BigQuery dataset '{bq_dataset}'")
+            return frames
+        except Exception as exc:
+            logger.warning(f"BigQuery load failed ({exc}); falling back to SQL database / CSVs")
+
+    try:
+        results, races, drivers, seasons, constructors, driver_standings = _load_from_database()
+        logger.info(f"Loaded F1 datasets from {engine.dialect.name} database")
+    except Exception as exc:
+        logger.warning(f"Database load failed ({exc}); falling back to seed CSV files")
+        results, races, drivers, seasons, constructors, driver_standings = _load_from_csv()
+    return results, races, drivers, seasons, constructors, driver_standings
+
+
+
+def load_data():
+    """Cache-aware wrapper around the dataset load, for metrics.
+
+    Whether the lru_cache served a call is invisible from the outside, so read
+    it off cache_info(): a miss means the process actually re-read every table
+    (results.csv is ~26k rows, and a cold load shows up in latency). The
+    duration gauge records only misses -- a hit is a dict lookup and averaging
+    it in would hide what the cold path costs.
+    """
+    misses_before = _load_data_cached.cache_info().misses
+    started = time.perf_counter()
+    frames = _load_data_cached()
+    elapsed = time.perf_counter() - started
+    was_hit = _load_data_cached.cache_info().misses == misses_before
+    metrics.record_data_load(hit=was_hit, duration_seconds=elapsed)
+    return frames
+
+
+# Callers (and tests) that reach for load_data.cache_clear() still find it.
+load_data.cache_clear = _load_data_cached.cache_clear
+load_data.cache_info = _load_data_cached.cache_info
+
+CONSTRUCTOR_STANDINGS_COLUMNS = ['constructorStandingsId', 'raceId', 'constructorId', 'points',
+                                 'position', 'positionText', 'wins']
+
+
+@lru_cache(maxsize=1)
+def load_constructor_standings() -> pd.DataFrame:
+    """The constructors' championship after every round, for the Constructors section.
+
+    Kept apart from the six core tables on purpose: a database seeded before the
+    table existed still serves every other page from SQL, and this one falls back
+    to the CSV on its own. With neither, official constructor positions are blank.
+    """
+    try:
+        with engine.connect() as conn:
+            frame = pd.read_sql_table('constructor_standings', conn)
+        if not frame.empty:
+            return frame
+    except Exception as exc:
+        logger.info(f"constructor_standings not in the database ({exc.__class__.__name__}); reading the CSV")
+    path = Path('constructor_standings.csv')
+    if path.is_file():
+        return pd.read_csv(path, na_values=['\\N'])
+    logger.warning("No constructor_standings table or CSV: official constructor positions will be blank")
+    return pd.DataFrame(columns=CONSTRUCTOR_STANDINGS_COLUMNS)
+
+# The scoring rules themselves live in scoring.py, where they can be tested
+# without booting the app -- see tests/test_points.py. Re-exported under the
+# names the rest of this module already used.
+adjust_points = scoring.adjust_points
+calculate_standings = scoring.calculate_standings
+
+
+@lru_cache(maxsize=16)
+def _build_enriched_results(rules, season):
+    """Score the results and join on driver, constructor and race metadata.
+
+    Four endpoints used to carry a near-verbatim copy of this block, each one
+    scoring and merging all 26k rows on every request only to filter to a single
+    season immediately afterwards. Filtering first is the whole optimisation:
+    a season is ~400 rows, so the three merges go from 26k-row joins to 400-row
+    ones.
+
+    Cached on (rules, season). ``rules`` is either a frozen ScoringRules or a
+    tuple of points, both hashable; ``season`` of None means the full dataset,
+    which the head-to-head cumulative chart still needs.
+    """
+    results, races, drivers, _, constructors, _ = load_data()
+
+    if season is not None:
+        season_race_ids = races.loc[races['year'] == season, 'raceId']
+        results = results[results['raceId'].isin(season_race_ids)]
+
+    adjusted = adjust_points(results, rules, races=races)
+
+    adjusted = pd.merge(
+        adjusted,
+        drivers[['driverId', 'surname', 'forename']],
+        on='driverId'
+    )
+    adjusted = pd.merge(
+        adjusted,
+        constructors[['constructorId', 'name']].rename(columns={'name': 'constructor_name'}),
+        on='constructorId'
+    )
+
+    race_cols = ['raceId', 'year', 'name']
+    if 'round' in races.columns:
+        race_cols.append('round')
+
+    return pd.merge(adjusted, races[race_cols], on='raceId')
+
+
+def build_enriched_results(points_system=None, season=None):
+    """Cache-fronted wrapper: normalises the points argument and hands back a copy.
+
+    The copy matters -- callers slice, assign and sort the frame they get, and a
+    mutation would otherwise be visible to every later request that hit the same
+    cache entry.
+    """
+    if points_system is None:
+        rules = DEFAULT_RULES
+    elif isinstance(points_system, scoring.ScoringRules):
+        rules = points_system
+    else:
+        rules = tuple(points_system)
+    return _build_enriched_results(rules, season).copy()

@@ -87,6 +87,9 @@ implementation, not a copy per entry point.)*
 - **Custom ASGI middleware stack** (`middleware.py`): error handling, structured
   request logging, an in-memory per-client rate limiter (per-second burst,
   per-minute and per-hour buckets) and security headers.
+- **AI cost guard** (`ai_rate_limit.py`): stricter per-minute and per-day limits
+  on the endpoints that call a model, plus a daily total across all users,
+  counted in Redis so every instance shares them.
 - **FastMCP server** (`mcp_server.py`): Model Context Protocol server exposing
   F1 championship calculations, race classifications, and head-to-head metrics
   to LLM assistants via stdio and SSE transport mounted under `/mcp`.
@@ -176,7 +179,14 @@ flowchart LR
 
 ```
 F1_points_application/
-├── main.py                      # FastAPI app: routes, Plotly charts, and report endpoints
+├── main.py                      # FastAPI app: wires middleware, routers and the MCP server
+├── config.py                    # Settings read from the environment (loads .env)
+├── f1_data.py                   # Loads the datasets; builds the points-adjusted results
+├── charts.py                    # Plotly chart builders
+├── h2h_cache.py                 # Redis + SQL cache for head-to-head answers
+├── log_config.py                # One logging setup: JSON in production, text locally, request id on every line
+├── ai_rate_limit.py             # Per-client and global daily limits on the AI endpoints
+├── routers/                     # One FastAPI router per area: pages, standings, head-to-head, chat, ...
 ├── scoring.py                   # Points rules, named systems, countback standings
 ├── driver_stats.py              # Per-season driver stats, teammate battles, records, streaks
 ├── driver_stats_store.py        # Per-(system, season) stats cache in the app database
@@ -301,16 +311,16 @@ nothing else".
 
 | Role | Model / component | Where |
 |---|---|---|
-| Text generation | `llama3.1:8b` via Ollama — fixed in code as `FIXED_OLLAMA_MODEL`, not user-selectable from the UI | `main.py`, called through `POST {OLLAMA_BASE_URL}/api/generate` |
+| Text generation | `llama3.1:8b` via Ollama — fixed in code as `FIXED_OLLAMA_MODEL`, not user-selectable from the UI | `routers/simulation.py`, called through `POST {OLLAMA_BASE_URL}/api/generate` |
 | Vector store + embeddings | ChromaDB in-memory client, collection `f1_seasons`, using Chroma's default embedding function | `season_simulator.py` |
 | Retrieval corpus | Wikipedia season pages (`wikipedia-api`); the page summary is stored as a document in the Chroma collection and queried for context | `season_simulator.py` |
-| Optional telemetry source | `fastf1` for qualifying-gap data in head-to-head (off by default) | `main.py`, `ENABLE_FASTF1_QUALI_GAP` |
+| Optional telemetry source | `fastf1` for qualifying-gap data in head-to-head (off by default) | `routers/head_to_head.py`, `ENABLE_FASTF1_QUALI_GAP` |
 
 ---
 
 ## How it works
 
-**1. Data load.** `load_data()` in `main.py` reads the six datasets
+**1. Data load.** `load_data()` in `f1_data.py` reads the six datasets
 (`results`, `races`, `drivers`, `seasons`, `constructors`, `driver_standings`)
 out of the configured database with `pd.read_sql_table`, and is wrapped in
 `lru_cache(maxsize=1)` so the frames are loaded once per process. If any table
@@ -764,6 +774,11 @@ to `.env` and adjust.
 | `RATE_LIMIT_PER_HOUR` | `1000` | Requests per hour per client |
 | `RATE_LIMIT_BURST` | `10` | Max requests per second per client |
 | `TRUSTED_PROXIES` | *(empty)* | Comma-separated IPs/CIDRs whose `X-Forwarded-For` the rate limiter will believe. Empty means the header is ignored entirely |
+| `LOG_FORMAT` | `json` in production, else `text` | `json` writes one JSON object per line (method, path, status, duration_ms, request_id, ...) for Cloud Logging |
+| `ENABLE_AI_RATE_LIMITING` | `true` | Toggle the stricter limits on the AI endpoints (`/api/chat`, `/api/simulate-season`) |
+| `AI_RATE_LIMIT_PER_MINUTE` | `5` | AI requests per minute per client |
+| `AI_RATE_LIMIT_PER_DAY` | `50` | AI requests per day (UTC) per client |
+| `AI_RATE_LIMIT_GLOBAL_PER_DAY` | `1000` | AI requests per day across all clients, a cap on model cost. Shared across instances through Redis when it's reachable |
 | `CORS_ORIGINS` | `*` | Comma-separated allowed origins. Credentials are only enabled for non-wildcard origins |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama server used by `/api/simulate-season` |
 | `ENABLE_FASTF1_QUALI_GAP` | `false` | Opt-in: fetch per-driver-pair qualifying telemetry via `fastf1` for `/api/head-to-head`. Adds external network calls and can slow responses |

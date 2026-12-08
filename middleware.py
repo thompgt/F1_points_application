@@ -7,7 +7,7 @@ import time
 import ipaddress
 import logging
 import uuid
-import contextvars
+import re
 from datetime import datetime
 from typing import Callable, Optional
 from collections import defaultdict
@@ -17,77 +17,15 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from pydantic import ValidationError
 
+from log_config import configure_logging, request_id_var
 from metrics import rate_limit_rejections_total, record_error
 
 # ============================================================================
-# Logging Configuration
+# Logging
 # ============================================================================
 
-def setup_logging(
-    level: str = "INFO",
-    log_format: str = "%(asctime)s - %(name)s - %(levelname)s - [%(request_id)s] - %(message)s",
-    date_format: str = "%Y-%m-%d %H:%M:%S"
-) -> logging.Logger:
-    """Configure application logging with structured format."""
-    
-    # Custom filter to add request_id context
-    class RequestIdFilter(logging.Filter):
-        def filter(self, record):
-            if not hasattr(record, 'request_id'):
-                record.request_id = 'no-request'
-            return True
-
-    # Get or create logger
-    logger = logging.getLogger("f1_api")
-    logger.setLevel(getattr(logging, level.upper(), logging.INFO))
-    
-    # Remove existing handlers
-    logger.handlers.clear()
-    
-    # Console handler
-    console_handler = logging.StreamHandler()
-    console_handler.setFormatter(logging.Formatter(log_format, date_format))
-    console_handler.addFilter(RequestIdFilter())
-    logger.addHandler(console_handler)
-    
-    return logger
-
-
-# Global logger instance
-logger = setup_logging()
-
-
-# ============================================================================
-# Request Context
-# ============================================================================
-
-class RequestContext:
-    """
-    Per-request context storage using contextvars, which is correctly
-    isolated across concurrently-running async tasks (unlike a shared
-    class-level dict, which would let concurrent requests clobber each
-    other's request_id).
-    """
-    _request_id: contextvars.ContextVar = contextvars.ContextVar('request_id', default='unknown')
-
-    @classmethod
-    def set(cls, key: str, value):
-        if key == 'request_id':
-            cls._request_id.set(value)
-
-    @classmethod
-    def get(cls, key: str, default=None):
-        if key == 'request_id':
-            return cls._request_id.get()
-        return default
-
-    @classmethod
-    def clear(cls):
-        cls._request_id.set('unknown')
-
-    @classmethod
-    def get_request_id(cls) -> str:
-        return cls._request_id.get()
+configure_logging()
+logger = logging.getLogger("f1_api")
 
 
 # ============================================================================
@@ -107,7 +45,7 @@ class ErrorHandlerMiddleware(BaseHTTPMiddleware):
         
         except ValidationError as e:
             # Pydantic validation errors
-            logger.warning(f"Validation error: {e.errors()}", extra={'request_id': RequestContext.get_request_id()})
+            logger.warning(f"Validation error: {e.errors()}")
             record_error(e, 422)
             return JSONResponse(
                 status_code=422,
@@ -122,7 +60,7 @@ class ErrorHandlerMiddleware(BaseHTTPMiddleware):
         
         except HTTPException as e:
             # FastAPI HTTP exceptions (pass through with additional context)
-            logger.warning(f"HTTP exception: {e.status_code} - {e.detail}", extra={'request_id': RequestContext.get_request_id()})
+            logger.warning(f"HTTP exception: {e.status_code} - {e.detail}")
             record_error(e, e.status_code)
             return JSONResponse(
                 status_code=e.status_code,
@@ -137,7 +75,7 @@ class ErrorHandlerMiddleware(BaseHTTPMiddleware):
         
         except ValueError as e:
             # Value errors (usually from validation)
-            logger.warning(f"Value error: {str(e)}", extra={'request_id': RequestContext.get_request_id()})
+            logger.warning(f"Value error: {str(e)}")
             record_error(e, 400)
             return JSONResponse(
                 status_code=400,
@@ -152,7 +90,7 @@ class ErrorHandlerMiddleware(BaseHTTPMiddleware):
         
         except Exception as e:
             # Unexpected errors - log full stack trace
-            logger.exception(f"Unhandled exception: {str(e)}", extra={'request_id': RequestContext.get_request_id()})
+            logger.exception(f"Unhandled exception: {str(e)}")
             record_error(e, 500)
             return JSONResponse(
                 status_code=500,
@@ -170,46 +108,58 @@ class ErrorHandlerMiddleware(BaseHTTPMiddleware):
 # Request Logging Middleware
 # ============================================================================
 
+# An incoming X-Request-ID is reused (so an id from a load balancer or the
+# browser follows the request through the logs) only if it looks like an id;
+# anything else is replaced, so a client can't inject text into the logs.
+_INCOMING_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+def _request_id_for(request: Request) -> str:
+    incoming = request.headers.get("X-Request-ID", "")
+    if _INCOMING_ID.match(incoming):
+        return incoming
+    # Cloud Run sends "TRACE_ID/SPAN_ID;o=1"; the trace id ties our lines to
+    # the platform's own request log.
+    trace = request.headers.get("X-Cloud-Trace-Context", "").split("/")[0]
+    if _INCOMING_ID.match(trace):
+        return trace
+    return uuid.uuid4().hex[:12]
+
+
 class RequestLoggingMiddleware(BaseHTTPMiddleware):
-    """
-    Logs all incoming requests with timing information.
-    Adds correlation ID for request tracing.
+    """Log one line per request, and tag every log line inside it with its id.
+
+    The line carries method, path, status and duration as fields, so in Cloud
+    Logging you can filter on e.g. ``jsonPayload.status>=500`` or sort by
+    ``duration_ms`` instead of parsing message text.
     """
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
-        # Generate unique request ID
-        request_id = str(uuid.uuid4())[:8]
-        RequestContext.set('request_id', request_id)
-        
-        # Record start time
-        start_time = time.time()
-        
-        # Log incoming request
-        logger.info(
-            f"Request: {request.method} {request.url.path}",
-            extra={'request_id': request_id}
-        )
-        
-        # Process request
-        response = await call_next(request)
-        
-        # Calculate duration
-        duration_ms = (time.time() - start_time) * 1000
-        
-        # Log response
-        logger.info(
-            f"Response: {response.status_code} - {duration_ms:.2f}ms",
-            extra={'request_id': request_id}
-        )
-        
-        # Add request ID to response headers
-        response.headers["X-Request-ID"] = request_id
-        response.headers["X-Response-Time"] = f"{duration_ms:.2f}ms"
-        
-        # Clear context
-        RequestContext.clear()
-        
-        return response
+        request_id = _request_id_for(request)
+        token = request_id_var.set(request_id)
+        start = time.perf_counter()
+        status = 500  # if call_next raises, the error handler outside us answers 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            response.headers["X-Request-ID"] = request_id
+            response.headers["X-Response-Time"] = f"{(time.perf_counter() - start) * 1000:.1f}ms"
+            return response
+        finally:
+            duration_ms = round((time.perf_counter() - start) * 1000, 1)
+            level = logging.ERROR if status >= 500 else logging.WARNING if status >= 400 else logging.INFO
+            # Static files and probes are noise at INFO; keep them at DEBUG.
+            path = request.url.path
+            if level == logging.INFO and (path.startswith("/static/") or path in ("/health", "/ready", "/live", "/metrics")):
+                level = logging.DEBUG
+            logger.log(level, f"{request.method} {path} {status} {duration_ms}ms", extra={
+                "method": request.method,
+                "path": path,
+                "status": status,
+                "duration_ms": duration_ms,
+                "client": request.client.host if request.client else None,
+            })
+            request_id_var.reset(token)
 
 
 # ============================================================================
@@ -233,6 +183,46 @@ def _parse_trusted_proxies(raw: Optional[str]):
         except ValueError:
             logger.warning("Ignoring unparseable TRUSTED_PROXIES entry: %r", entry)
     return networks
+
+
+def _is_trusted(host: str, trusted_proxies) -> bool:
+    if not trusted_proxies:
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return any(address in network for network in trusted_proxies)
+
+
+def resolve_client_id(request: Request, trusted_proxies) -> str:
+    """Identify the client, trusting X-Forwarded-For only behind a known proxy.
+
+    The header used to be honoured unconditionally, which makes the limiter
+    decorative: any client sends a fresh value and gets a fresh bucket, so
+    the thing meant to cap request rates could be stepped around with one
+    header. Worse, a spoofed value is also the dictionary key, so an attacker
+    could grow the two defaultdicts without bound.
+
+    X-Forwarded-For is appended to by each hop, so the right-hand entries are
+    the ones added by infrastructure you control. Walk it from the right,
+    discard entries contributed by trusted proxies, and the first thing left
+    is the furthest hop this deployment can actually vouch for. With no
+    TRUSTED_PROXIES configured, nothing is trusted and only the real peer
+    address is used.
+    """
+    peer = request.client.host if request.client else "unknown"
+    if not _is_trusted(peer, trusted_proxies):
+        return peer
+
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    for candidate in reversed([entry.strip() for entry in forwarded.split(",") if entry.strip()]):
+        if not _is_trusted(candidate, trusted_proxies):
+            return candidate
+
+    # Every hop in the chain was a trusted proxy, so there is no client
+    # address to attribute this to beyond the proxy itself.
+    return peer
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
@@ -267,43 +257,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self.minute_requests: dict = defaultdict(list)
         self.hour_requests: dict = defaultdict(list)
 
-    def _peer_is_trusted_proxy(self, host: str) -> bool:
-        if not self.trusted_proxies:
-            return False
-        try:
-            address = ipaddress.ip_address(host)
-        except ValueError:
-            return False
-        return any(address in network for network in self.trusted_proxies)
-
     def _get_client_id(self, request: Request) -> str:
-        """Identify the client, trusting X-Forwarded-For only behind a known proxy.
-
-        The header used to be honoured unconditionally, which makes the limiter
-        decorative: any client sends a fresh value and gets a fresh bucket, so
-        the thing meant to cap request rates could be stepped around with one
-        header. Worse, a spoofed value is also the dictionary key, so an attacker
-        could grow the two defaultdicts without bound.
-
-        X-Forwarded-For is appended to by each hop, so the right-hand entries are
-        the ones added by infrastructure you control. Walk it from the right,
-        discard entries contributed by trusted proxies, and the first thing left
-        is the furthest hop this deployment can actually vouch for. With no
-        TRUSTED_PROXIES configured, nothing is trusted and only the real peer
-        address is used.
-        """
-        peer = request.client.host if request.client else "unknown"
-        if not self._peer_is_trusted_proxy(peer):
-            return peer
-
-        forwarded = request.headers.get("X-Forwarded-For", "")
-        for candidate in reversed([entry.strip() for entry in forwarded.split(",") if entry.strip()]):
-            if not self._peer_is_trusted_proxy(candidate):
-                return candidate
-
-        # Every hop in the chain was a trusted proxy, so there is no client
-        # address to attribute this to beyond the proxy itself.
-        return peer
+        return resolve_client_id(request, self.trusted_proxies)
 
     def _cleanup_old_requests(self, client_id: str, current_time: float):
         """Remove expired request timestamps."""
@@ -368,7 +323,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if not is_allowed:
             logger.warning(
                 f"Rate limit exceeded for {client_id}: {error_msg}",
-                extra={'request_id': RequestContext.get_request_id()}
+                extra={"client": client_id, "limit": error_msg},
             )
             response = JSONResponse(
                 status_code=429,
@@ -463,9 +418,5 @@ def add_middleware_stack(app: FastAPI, config: Optional[dict] = None):
 
 
 def get_logger(name: Optional[str] = None) -> logging.Logger:
-    """Get the configured logger, or a named child of it.
-
-    A child of ``f1_api`` propagates to the handler configured above, so its
-    records keep the request-id format; a standalone logger would not.
-    """
+    """The app's logger, or a named child of it (``f1_api.<name>``)."""
     return logger.getChild(name) if name else logger

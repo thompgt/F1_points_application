@@ -4,8 +4,16 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from charts import (
+    create_constructors_cumulative_chart,
+    create_cumulative_points_chart,
+    create_points_distribution_chart,
+)
+from f1_data import build_enriched_results, calculate_standings
 from fastapi.responses import FileResponse
+
+from ai_rate_limit import ai_rate_limit
 import pandas as pd
 
 from validators import SimulateSeasonRequest
@@ -21,17 +29,9 @@ router = APIRouter(tags=["Simulation & Reports"])
 FIXED_OLLAMA_MODEL = "llama3.1:8b"
 
 
-@router.post("/api/simulate-season")
+@router.post("/api/simulate-season", dependencies=[Depends(ai_rate_limit)])
 async def simulate_season_endpoint(request: SimulateSeasonRequest):
     """Generate AI-powered season summary with RAG, web scraping, and PDF export."""
-    from main import (
-        build_enriched_results,
-        calculate_standings,
-        create_cumulative_points_chart,
-        create_points_distribution_chart,
-        create_constructors_cumulative_chart,
-    )
-
     try:
         ollama_base_url = os.getenv('OLLAMA_BASE_URL', 'http://localhost:11434')
         ollama_model = FIXED_OLLAMA_MODEL

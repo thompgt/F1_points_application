@@ -10,7 +10,7 @@ from scripts.seed_bigquery import (
     load_clean_csv,
     seed_bigquery,
 )
-import main
+import f1_data
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -71,10 +71,10 @@ def test_main_bigquery_fallback_on_error(monkeypatch):
     monkeypatch.setenv("GCP_PROJECT_ID", "mock-project")
 
     # Clear cached data
-    main.load_data.cache_clear()
+    f1_data.load_data.cache_clear()
 
     # Should not raise; falls back gracefully to CSVs
-    results, races, drivers, seasons, constructors, driver_standings = main.load_data()
+    results, races, drivers, seasons, constructors, driver_standings = f1_data.load_data()
     assert not results.empty
     assert not races.empty
     assert not drivers.empty
@@ -91,7 +91,7 @@ def test_main_load_from_bigquery_mock():
         mock_job.to_dataframe.return_value = mock_df
         mock_client.query.return_value = mock_job
 
-        frames = main._load_from_bigquery("test_dataset", project_id="test-project")
-        assert len(frames) == len(main.DATA_TABLES)
+        frames = f1_data._load_from_bigquery("test_dataset", project_id="test-project")
+        assert len(frames) == len(f1_data.DATA_TABLES)
         assert all(f.equals(mock_df) for f in frames)
-        assert mock_client.query.call_count == len(main.DATA_TABLES)
+        assert mock_client.query.call_count == len(f1_data.DATA_TABLES)
