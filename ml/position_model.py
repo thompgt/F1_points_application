@@ -23,6 +23,7 @@ from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.metrics import mean_absolute_error
 
 from config import DATA_DIR, data_path
+from ml import registry
 
 MODEL_DIR = DATA_DIR / "models"
 MODEL_PATH = MODEL_DIR / "position.joblib"
@@ -118,17 +119,20 @@ def save(model, metrics: dict) -> None:
     METRICS_PATH.write_text(json.dumps(metrics, indent=2))
 
 
+_model = registry.Artifact(lambda: MODEL_PATH, joblib.load)
 _cache: dict = {}
 
 
 def _artifacts():
-    if "model" not in _cache:
-        if not MODEL_PATH.is_file():
-            return None, None, None
-        _cache["model"] = joblib.load(MODEL_PATH)
+    """Model, metrics and feature frame; all three reload together after a retrain."""
+    model = _model.get()
+    if model is None:
+        return None, None, None
+    if _cache.get("version") != _model.version:
         _cache["metrics"] = json.loads(METRICS_PATH.read_text()) if METRICS_PATH.is_file() else None
         _cache["frame"] = build_frame(*_load())
-    return _cache["model"], _cache["metrics"], _cache["frame"]
+        _cache["version"] = _model.version
+    return model, _cache["metrics"], _cache["frame"]
 
 
 def predict_race(race_id: int) -> Optional[dict]:

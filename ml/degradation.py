@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Optional
 
 import joblib
@@ -26,7 +25,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OrdinalEncoder
 
 from config import DATA_DIR
-from ml import tyre_store
+from ml import registry, tyre_store
 from ml.features import CATEGORICAL, FEATURES, build_features, model_matrix
 
 MODEL_DIR = DATA_DIR / "models"
@@ -111,15 +110,17 @@ def save(result: TrainResult) -> None:
     METRICS_PATH.write_text(json.dumps(result.metrics, indent=2))
 
 
-_cached: Optional[Pipeline] = None
+_model = registry.Artifact(lambda: MODEL_PATH, joblib.load)
 
 
 def load() -> Optional[Pipeline]:
-    """The saved model, or None if it has not been trained yet."""
-    global _cached
-    if _cached is None and Path(MODEL_PATH).is_file():
-        _cached = joblib.load(MODEL_PATH)
-    return _cached
+    """The saved model (reloaded after a retrain), or None if it has not been trained yet."""
+    return _model.get()
+
+
+def version() -> Optional[int]:
+    """Changes whenever a different model file is loaded."""
+    return _model.version
 
 
 def load_metrics() -> Optional[dict]:

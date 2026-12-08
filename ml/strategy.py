@@ -85,9 +85,15 @@ def actual_stops(driver_laps: pd.DataFrame, total_laps: int) -> tuple[int, ...]:
     return tuple(sorted(p for p in pits if MIN_STINT // 2 <= p < total_laps))
 
 
-@lru_cache(maxsize=64)
 def analyse_race(race_id: int) -> Optional[dict]:
     """Optimal strategy and per-driver strategy scores for one race, or None if no data/model."""
+    model = degradation.load()
+    # The model version is part of the cache key, so a retrain is not hidden by the cache.
+    return _analyse_race(race_id, degradation.version()) if model is not None else None
+
+
+@lru_cache(maxsize=64)
+def _analyse_race(race_id: int, model_version: Optional[int]) -> Optional[dict]:
     model = degradation.load()
     laps = tyre_store.load_laps([race_id])
     if model is None or laps.empty:
