@@ -691,6 +691,9 @@ Race ML (local data and models; each returns `{"available": false, "reason": ...
 | `GET` | `/api/head-to-head` | Season head-to-head stats for two drivers |
 | `GET` | `/api/h2h-wikipedia` | Offline driver summaries for a head-to-head |
 | `GET` | `/api/race/{race_id}` | Race detail by race ID |
+| `GET` | `/api/export/standings.csv?season=&points=` | Recalculated standings as a CSV download (`points` optional, comma-separated) |
+| `GET` | `/api/export/race/{race_id}.csv` | Race classification as CSV |
+| `GET` | `/api/export/race/{race_id}/prediction.csv` | Predicted vs actual finishing order as CSV |
 | `GET` | `/api/driver-records?system=` | All-time leaderboards; `system` is `official` or a `/api/points-systems` key |
 | `GET` | `/api/driver/{ref}?system=` | Career profile: season rows, totals, teammates, rivals |
 | `GET` | `/api/driver/{ref}/season/{year}` | One driver's race log for a season, with the teammate's result |
