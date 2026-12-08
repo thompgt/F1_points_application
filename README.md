@@ -226,11 +226,12 @@ F1_points_application/
 
 ### Datasets
 
-**No dataset is kept in git.** Every CSV lives in `data/` (`DATA_DIR`), which
-is in `.gitignore` along with `*.csv`, so a fresh clone downloads them first:
+**No dataset is kept in git, and none is published anywhere.** Every CSV lives
+in `data/` (`DATA_DIR`) on your own machine, and `data/` and `*.csv` are in
+`.gitignore`. On a new machine, rebuild it from the public upstream sources:
 
 ```bash
-python scripts/fetch_data.py --fetch     # unzip the repo's "data" release into data/
+python scripts/fetch_data.py --fetch     # Kaggle snapshot + Jolpica seasons into data/
 ```
 
 Seven CSVs are all the app needs: `results`, `races`, `drivers`, `seasons`,
@@ -240,19 +241,9 @@ and the fallback the loaders use whenever the database is unreachable.
 `lap_times.csv` (18 MB), `constructor_results.csv` and `circuits.csv` are
 optional; `adjusted_results.csv` is *output* from `adjusted_points.py`.
 
-`--fetch` downloads `f1-data.zip` from the `data` release of this repository
-(override with `--url` or `F1_DATA_URL`). After updating the CSVs, publish a new
-zip so CI and fresh clones get it:
-
-```bash
-python scripts/fetch_data.py --package f1-data.zip
-gh release upload data f1-data.zip --clobber
-```
-
 ```bash
 python scripts/fetch_data.py                     # what's present, what isn't
 python scripts/fetch_data.py --check             # exit 1 if a required CSV is bad
-python scripts/fetch_data.py --fetch --kaggle    # rebuild from Kaggle + Jolpica instead
 python scripts/fetch_data.py --fetch-optional    # pull the bulk CSVs from Kaggle
 python scripts/fetch_data.py --regenerate-adjusted
 python scripts/import_jolpica.py                 # add 2025 to the current season from Jolpica
@@ -519,7 +510,6 @@ health-probe test failed on a commit that changed no application code.
 ```bash
 cp .env.example .env              # then set the CHANGE_ME_* passwords in it
 docker compose up -d              # mysql:8.4, container f1-mysql, volume f1_mysql_data
-python scripts/fetch_data.py --fetch   # download the CSVs into data/
 python scripts/seed_mysql.py      # loads the CSVs into MySQL (one-off)
 ```
 
@@ -583,7 +573,7 @@ To use a different port, run the `uvicorn` command with `--port 8001` (the
 ### 5. Run the tests
 
 ```bash
-python scripts/fetch_data.py --fetch   # download the CSVs into data/ (not in git)
+python scripts/fetch_data.py --check   # confirm the CSVs in data/ are intact
 ruff check .                           # config in ruff.toml
 pytest                                 # ~2 min; scores whole eras of results.csv
 ```
@@ -722,7 +712,7 @@ python scripts/seed_bigquery.py --force
 When `BIGQUERY_DATASET` is set in the environment, `load_data()` queries BigQuery directly. If BigQuery is unconfigured or unreachable, it falls back gracefully:
 1. **Google Cloud BigQuery** (if `BIGQUERY_DATASET` is configured)
 2. **Relational Database** (MySQL or PostgreSQL via `DATABASE_URL`)
-3. **Seed CSV files** (local files in `data/`, downloaded by `scripts/fetch_data.py --fetch`)
+3. **Seed CSV files** (local files in `data/`, never in git)
 
 #### Google Cloud Storage (GCS) Integration
 
@@ -781,7 +771,6 @@ to `.env` and adjust.
 | `MYSQL_PORT` | `3306` | Host port the MySQL container publishes |
 | `MYSQL_BIND_HOST` | `127.0.0.1` | Interface the MySQL port is published on |
 | `DATA_DIR` | `data` | Directory holding every dataset (seed CSVs, lap times, tyre.db); relative paths are from the repo root |
-| `F1_DATA_URL` | repo's `data` release | Zip of the CSVs that `scripts/fetch_data.py --fetch` unpacks into `DATA_DIR` |
 | `REDIS_URL` | `redis://localhost:6379/0` | Optional Redis cache for head-to-head responses |
 | `H2H_CACHE_TTL_SECONDS` | `3600` | Age at which a cached head-to-head answer is refused, in both Redis and SQL |
 | `ENABLE_RATE_LIMITING` | `true` | Toggle the in-memory rate limiter |
