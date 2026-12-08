@@ -46,7 +46,9 @@ class WearCurve:
             "tyre_life": ages, "in_traffic": 0, "compound": compound,
             "circuitId": circuit_id, "track_temp": track_temp,
         })
-        self.delta = degradation.predict(model, grid)
+        # A stint's first laps are its reference, so wear is never negative
+        # (a straight-line model's intercept can dip just below zero).
+        self.delta = np.maximum(degradation.predict(model, grid), 0.0)
         # cumulative[n] = cost of a stint n laps long
         self.cumulative = np.concatenate([[0.0], np.cumsum(self.delta)])
 
