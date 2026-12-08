@@ -196,17 +196,20 @@ def test_api_what_if_validation_errors():
 
 
 def test_what_if_tab_html_rendered():
-    """Verify that the What-If Scenario tab and its interactive elements are in index.html."""
-    resp = client.get("/")
+    """The What-if view and its controls are on the main page.
+
+    It shares the season and points-system pickers in the race-control strip
+    with every other view, so it has no selectors of its own for those.
+    """
+    resp = client.get("/?tab=whatif")
     assert resp.status_code == 200
     html = resp.text
-    assert "What-If Scenario Simulator" in html
-    assert "whatIfSeasonSelect" in html
-    assert "whatIfDriversDropdownBtn" in html
-    assert "whatIfPointsSystemSelect" in html
-    assert "whatIfStandingsTable" in html
-    assert "whatIfBattlePlot" in html
-    assert "whatIfRaceResultsTable" in html
+    assert 'data-view="whatif"' in html
+    assert 'href="/?tab=whatif" data-tab="whatif" aria-current="page"' in html
+    for element_id in ("whatIfPicker", "whatIfSearch", "whatIfList", "whatIfRun", "whatIfResults"):
+        assert f'id="{element_id}"' in html
+    assert 'id="seasonSelect"' in html
+    assert 'id="pointsSystemSelect"' in html
 
 
 def test_promote_positions_without_race_id_column():

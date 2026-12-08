@@ -776,7 +776,8 @@ def create_race_results_timeline_chart(adjusted_results_with_races, season_year,
 @app.get("/", response_class=HTMLResponse)
 async def read_root(request: Request):
     """Serve the main page"""
-    return templates.TemplateResponse(request, "index.html", {"request": request})
+    tab = request.query_params.get("tab", "standings")
+    return templates.TemplateResponse(request, "index.html", {"request": request, "active_tab": tab})
 
 
 @app.get('/head-to-head', response_class=HTMLResponse)

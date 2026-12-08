@@ -235,7 +235,7 @@ h3 { font-weight: 700; font-size: 18px; letter-spacing: .04em; }
 
 /* ---------- Race tiles ---------- */
 
-.race-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+.race-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
 .race-tile {
   display: flex; flex-direction: column; gap: 4px; padding: 8px 8px 6px; min-height: 52px;
   background: var(--raised); border: 0; border-top: 3px solid var(--line-strong); border-radius: 3px;
@@ -262,6 +262,10 @@ h3 { font-weight: 700; font-size: 18px; letter-spacing: .04em; }
 .data-table .p1 { color: #F2C200; font-weight: 700; }
 .status { font: 500 12px var(--f-mono); color: var(--muted); }
 .status.out { color: var(--loss); }
+.data-table td.ahead { color: var(--gain); font-weight: 700; }
+.data-table tr.leader td { background: var(--leader-row); }
+.data-table .pos { font: 700 16px var(--f-mono); color: var(--white); }
+.data-table .pts { font-weight: 700; color: var(--white); }
 .team-dot { display: inline-block; width: 4px; height: 14px; border-radius: 1px; margin-right: 8px; vertical-align: -2px; }
 
 /* ---------- Head-to-head ---------- */
@@ -278,7 +282,7 @@ h3 { font-weight: 700; font-size: 18px; letter-spacing: .04em; }
 .compare-table td:first-child, .compare-table td:last-child { font: 700 15px var(--f-mono); color: var(--white); }
 .compare-table td:last-child { text-align: right; }
 .compare-table td:nth-child(2) { text-align: center; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
-.compare-table .ahead { color: var(--gain); }
+.compare-table td.ahead { color: var(--gain); }
 
 /* ---------- What-if ---------- */
 
