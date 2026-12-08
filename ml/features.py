@@ -44,8 +44,13 @@ CATEGORICAL = ["compound", "circuitId"]
 
 
 def neutralised_laps(laps: pd.DataFrame) -> pd.DataFrame:
-    """(raceId, lap) pairs run under safety car, VSC or red flag."""
-    field = laps.groupby(["raceId", "lap"])["lap_time_s"].median().rename("field_median").reset_index()
+    """(raceId, lap) pairs run under safety car, VSC or red flag.
+
+    In- and out-laps are left out of the field's median, or a lap where most
+    of the field pitted would look like a safety car.
+    """
+    racing = laps[(laps["pit_in"] == 0) & (laps["pit_out"] == 0)]
+    field = racing.groupby(["raceId", "lap"])["lap_time_s"].median().rename("field_median").reset_index()
     race_median = field.groupby("raceId")["field_median"].transform("median")
     flagged = field[field["field_median"] > race_median * NEUTRALISED_FACTOR]
     return flagged[["raceId", "lap"]]

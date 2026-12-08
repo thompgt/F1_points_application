@@ -33,6 +33,12 @@ plotly>=5.17,<7
 kaleido>=0.2          # static image export for the PDF report
 Pillow>=10.0
 
+# --- Machine learning (ml/: tyre wear, strategy, position predictor, RAG) ---
+scikit-learn>=1.5,<2
+joblib>=1.4
+# FastF1 is optional: only `scripts/ingest_fastf1.py --source fastf1` needs it,
+# and that needs an F1 TV account. Install it yourself if you use it.
+
 # --- Persistence ---
 SQLAlchemy>=2.0,<3
 alembic>=1.11.1

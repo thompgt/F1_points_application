@@ -1,0 +1,189 @@
+"""Tests for the race ML modules.
+
+Most of these run on small synthetic races so they work without data/ (and
+therefore in CI). The few that need the real datasets or trained models are
+marked needs_data.
+"""
+
+import numpy as np
+import pandas as pd
+import pytest
+from sklearn.linear_model import LinearRegression
+
+from ml import features, race_rag, strategy, tyre_store
+
+
+def synthetic_race(race_id=1, drivers=3, total_laps=40, stop_lap=20, sc_lap=None, wear=0.08):
+    """Laps for a few drivers: fuel burn, linear wear, one stop, optional SC lap."""
+    rows = []
+    for d in range(1, drivers + 1):
+        stint, life = 1, 0
+        for lap in range(1, total_laps + 1):
+            life += 1
+            t = 90.0 + d * 0.3 + features.FUEL_S_PER_LAP * (total_laps - lap) + wear * life
+            if sc_lap and lap == sc_lap:
+                t *= 1.4
+            pit_in = int(lap == stop_lap)
+            pit_out = int(lap == stop_lap + 1)
+            rows.append({
+                "raceId": race_id, "driverId": d, "code": f"D{d}", "lap": lap,
+                "lap_time_s": t + (20 if pit_in or pit_out else 0), "compound": "UNKNOWN",
+                "tyre_life": float(life), "stint": stint, "fresh_tyre": 1, "pit_in": pit_in,
+                "pit_out": pit_out, "track_status": None, "position": float(d),
+                "is_accurate": int(lap > 1 and not pit_in and not pit_out),
+                "year": 2024, "round": 1, "circuitId": 3, "total_laps": total_laps,
+                "air_temp": None, "track_temp": None, "rainfall": 0, "pit_loss_s": 22.0, "source": "ergast",
+            })
+            if pit_in:
+                stint, life = stint + 1, 0
+    return pd.DataFrame(rows)
+
+
+def test_safety_car_laps_are_detected_and_dropped():
+    laps = synthetic_race(sc_lap=12)
+    assert set(features.neutralised_laps(laps)["lap"]) == {12}
+    assert 12 not in set(features.build_features(laps)["lap"])
+
+
+def test_delta_measures_wear_within_the_stint():
+    """Fuel is corrected out, so delta grows by the wear rate per lap of tyre age."""
+    df = features.build_features(synthetic_race(wear=0.08))
+    slope = LinearRegression().fit(df[["tyre_life"]], df["delta_s"]).coef_[0]
+    assert slope == pytest.approx(0.08, abs=0.01)
+    first = df[df["tyre_life"] <= 4]["delta_s"].abs()
+    assert first.max() < 0.2, "a stint's first laps are its reference"
+
+
+def test_in_and_out_laps_are_not_training_rows():
+    df = features.build_features(synthetic_race(stop_lap=20))
+    assert not {20, 21} & set(df["lap"])
+
+
+def test_ergast_laps_rebuild_stints_from_pit_stops():
+    lap_times = pd.DataFrame({
+        "raceId": 7, "driverId": 1, "lap": range(1, 11),
+        "position": 1, "milliseconds": [90000] * 10,
+    })
+    drivers = pd.DataFrame({"driverId": [1], "driverRef": ["max_verstappen"], "code": ["VER"]})
+    laps = tyre_store.laps_frame_from_ergast(7, lap_times, [{"driverId": "max_verstappen", "lap": "4"}], drivers)
+    assert laps.loc[laps["lap"] == 4, ["stint", "tyre_life", "pit_in"]].values.tolist() == [[1, 4.0, 1]]
+    assert laps.loc[laps["lap"] == 5, ["stint", "tyre_life", "pit_out"]].values.tolist() == [[2, 1.0, 1]]
+
+
+class _LinearWear:
+    """Stands in for the trained model: wear grows linearly with tyre age."""
+
+    def __init__(self, rate):
+        self.rate = rate
+
+    def predict(self, X):
+        return self.rate * X["tyre_life"].to_numpy(dtype=float)
+
+
+def _curve(rate, laps):
+    return strategy.WearCurve(_LinearWear(rate), laps, 1, "UNKNOWN", None)
+
+
+def test_plan_cost_adds_wear_and_pit_loss():
+    curve = _curve(0.1, 10)
+    # One 10-lap stint: 0.1 * (1+...+10) = 5.5
+    assert strategy.plan_cost(curve, (), 10, 20.0, set()) == pytest.approx(5.5)
+    # Stop after lap 5: two 5-lap stints (1.5 each) + one pit loss
+    assert strategy.plan_cost(curve, (5,), 10, 20.0, set()) == pytest.approx(23.0)
+    # The same stop under safety car costs half the pit loss
+    assert strategy.plan_cost(curve, (5,), 10, 20.0, {5}) == pytest.approx(13.0)
+
+
+def test_high_wear_makes_more_stops_optimal():
+    """With fierce wear an extra stop pays for itself; with mild wear it does not."""
+    def best(rate):
+        curve = _curve(rate, 60)
+        return min(candidate for candidate in
+                   ((strategy.plan_cost(curve, p, 60, 22.0, set()), p) for p in strategy.candidate_plans(60)))[1]
+    assert len(best(0.02)) == 1
+    assert len(best(0.5)) >= 2
+
+
+def test_one_stop_optimum_is_mid_race_with_linear_wear():
+    curve = _curve(0.1, 50)
+    best = min((strategy.plan_cost(curve, p, 50, 22.0, set()), p) for p in strategy.candidate_plans(50) if len(p) == 1)
+    assert best[1] == (25,)
+
+
+def test_candidate_plans_respect_min_stint():
+    for plan in strategy.candidate_plans(30):
+        bounds = (0, *plan, 30)
+        assert all(b - a >= strategy.MIN_STINT for a, b in zip(bounds, bounds[1:]))
+
+
+def test_actual_stops_ignore_a_final_lap_entry():
+    laps = pd.DataFrame({"lap": [10, 30, 50], "pit_in": [1, 1, 1]})
+    assert strategy.actual_stops(laps, 50) == (10, 30)
+
+
+def test_retriever_honours_the_year_in_the_question():
+    docs = [
+        {"id": "a", "raceId": 1, "year": 2019, "title": "2019 Monaco", "text": "2019 Monaco Grand Prix. Winner: Lewis Hamilton."},
+        {"id": "b", "raceId": 2, "year": 2021, "title": "2021 Monaco", "text": "2021 Monaco Grand Prix. Winner: Max Verstappen."},
+        {"id": "c", "raceId": 3, "year": 2021, "title": "2021 Monza", "text": "2021 Italian Grand Prix at Monza. Winner: Daniel Ricciardo."},
+    ]
+    r = race_rag.Retriever.build(docs)
+    assert r.search("Who won Monaco in 2021?")[0][1]["id"] == "b"
+    assert r.search("Monaco 2019 winner")[0][1]["id"] == "a"
+
+
+def test_rag_prompt_carries_the_notes_and_question():
+    hits = [(0.9, {"title": "2019 Monaco", "text": "Winner: Lewis Hamilton."})]
+    prompt = race_rag.build_prompt("Who won?", hits)
+    assert "Winner: Lewis Hamilton." in prompt and prompt.endswith("Question: Who won?")
+
+
+def test_rag_answer_falls_back_to_notes_without_an_llm(monkeypatch):
+    docs = [{"id": "a", "raceId": 1, "year": 2019, "title": "2019 Monaco",
+             "text": "2019 Monaco Grand Prix. Pole position: Lewis Hamilton."}]
+    monkeypatch.setattr(race_rag, "_loaded", race_rag.Retriever.build(docs))
+    failing = type("LLM", (), {"generate": lambda self, **kw: {"success": False, "text": None}})()
+    out = race_rag.answer("pole at Monaco 2019", failing)
+    assert out["llm"] is None and "Pole position: Lewis Hamilton" in out["reply"]
+    assert out["sources"][0]["raceId"] == 1
+
+
+def test_rag_answer_uses_the_llm_reply():
+    docs = [{"id": "a", "raceId": 1, "year": 2019, "title": "2019 Monaco", "text": "2019 Monaco Grand Prix."}]
+    race_rag._loaded = race_rag.Retriever.build(docs)
+    try:
+        llm = type("LLM", (), {"generate": lambda self, **kw: {
+            "success": True, "text": "Hamilton.", "provider": "fake", "model": "m"}})()
+        out = race_rag.answer("Monaco 2019", llm)
+        assert out["reply"] == "Hamilton." and out["llm"]["provider"] == "fake"
+    finally:
+        race_rag._loaded = None
+
+
+def test_strategy_endpoint_reports_missing_data(monkeypatch, tmp_path):
+    from ml import degradation
+    from routers.race_ml import race_strategy
+
+    monkeypatch.setattr(degradation, "load", lambda: object())
+    monkeypatch.setattr(tyre_store, "DB_PATH", tmp_path / "none.db")
+    body = race_strategy(1121, data=(None,) * 6)
+    assert body["available"] is False and "tyre data" in body["reason"]
+
+
+def test_strategy_endpoint_reports_an_untrained_model(monkeypatch):
+    from ml import degradation
+    from routers.race_ml import race_strategy
+
+    monkeypatch.setattr(degradation, "load", lambda: None)
+    body = race_strategy(1121, data=(None,) * 6)
+    assert body["available"] is False and "not been trained" in body["reason"]
+
+
+@pytest.mark.needs_data
+def test_position_features_only_look_backwards():
+    from ml import position_model
+
+    frame = position_model.build_frame(*position_model._load())
+    first = frame.sort_values("date").groupby("driverId").head(1)
+    assert first["driver_form"].isna().all(), "a debut has no form"
+    assert np.isfinite(frame["grid_frac"]).all()

@@ -201,12 +201,14 @@ F1_points_application/
 ├── mcp_server.py                # FastMCP server: tools, resources, prompts for AI assistants
 ├── season_simulator.py          # Wikipedia RAG + Ollama + scraping + PDF report
 ├── adjusted_points.py           # Standalone CLI: re-score a season, write adjusted_results.csv
+├── ml/                          # Race ML: tyre store, wear model, strategy, position predictor, race-notes RAG
 ├── ruff.toml                    # Lint config (F + E)
 ├── .github/workflows/ci.yml          # Lint + tests on every PR and push to main
 ├── .github/workflows/maintenance.yml # Scheduled weekly dependency audit
 ├── scripts/
 │   ├── fetch_data.py            # Verify / fetch / regenerate the datasets
 │   ├── import_jolpica.py        # Append 2025+ seasons from the Jolpica (Ergast) API
+│   ├── ingest_fastf1.py         # Lap-by-lap tyre stints into data/tyre.db (free source or FastF1)
 │   ├── build_driver_stats.py    # Build / refresh the Drivers stats cache
 │   ├── seed_mysql.py            # CSV -> MySQL seeder (idempotent)
 │   ├── seed_bigquery.py         # CSV -> Google Cloud BigQuery ETL seeder (clustered)
@@ -589,6 +591,45 @@ local-only, so when `data/` is empty (as in CI) those tests are skipped and the
 rest still run; `pytest -rs` lists what was skipped. Locally, with `data/`
 filled, every test runs.
 
+### 6. (Optional) Race ML: tyre strategy, predictions, race-notes chat
+
+Everything here runs locally from `data/` and writes into `data/` (never git).
+
+```bash
+python scripts/ingest_fastf1.py --years 2018 2019 2020 2021 2022 2023 2024
+python -m ml.degradation       # tyre wear model  -> data/models/degradation.*
+python -m ml.position_model    # finishing order  -> data/models/position.*
+python -m ml.race_rag          # race-notes index -> data/rag/index.joblib (after the two above)
+```
+
+- **Tyre store** (`ml/tyre_store.py`). The free source rebuilds stints, tyre age
+  and pit loss from `lap_times.csv` plus pit-stop laps from the public Jolpica
+  API. It has no compound. `--source fastf1` adds compounds and weather but
+  needs an F1 TV account (`F1_USERNAME` / `F1_PASSWORD`); since 2026 FastF1's
+  timing data is behind that login.
+- **Wear model** (`ml/features.py`, `ml/degradation.py`). Clean laps only (no
+  lap 1, in/out laps, safety-car laps or outliers). The target is wear within a
+  stint: fuel-corrected lap time (0.05 s per lap of fuel) minus the stint's
+  first clean laps. Gradient boosting and a linear model are both scored on the
+  latest season, unseen in training, and the better one is saved. On the free
+  data the linear model wins (about 0.91 s/lap against 0.95 s): without
+  compounds, a wear rate per circuit does not carry over from year to year.
+- **Strategy optimiser** (`ml/strategy.py`). Costs every 1-, 2- and 3-stop plan
+  with the wear curve and the race's pit loss (halved for a stop under safety
+  car), and scores each finisher's real stops against the best plan. Shown on
+  the race page as "Tyre strategy" and "Tyre wear".
+- **Position predictor** (`ml/position_model.py`). Predicts the finishing order
+  from pre-race facts only: grid, driver and team form, record at the circuit,
+  retirement rate. On the two held-out seasons it is off by 3.41 places against
+  3.44 for "finish where you started": the grid already says most of it. Shown
+  as "Expected vs actual".
+- **Race-notes RAG** (`ml/race_rag.py`). One note per race and season written
+  from the CSVs, retrieved with character n-gram TF-IDF (local, no embedding
+  download) and answered by the configured LLM (Gemini, Vertex, OpenAI or
+  Ollama, see `cloud_llm.py`). Questions about pole, fastest lap, tyres,
+  strategy, retirements, podiums or places gained go to it in the chat; with
+  no LLM reachable the chat shows the matching notes.
+
 ### Using the app
 
 1. Pick a season from the dropdown.
@@ -603,6 +644,12 @@ filled, every test runs.
    history with line-ups.
 
 ### API endpoints
+
+Race ML (local data and models; each returns `{"available": false, "reason": ...}` when they are missing):
+
+- `GET /api/race/{race_id}/strategy`: optimal pit plan, alternatives, each finisher's time lost to strategy, wear curve.
+- `GET /api/race/{race_id}/prediction`: predicted vs actual finishing order.
+
 
 | Method | Path | Description |
 |---|---|---|

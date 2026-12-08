@@ -144,7 +144,8 @@ class Retriever:
     def build(cls, docs: list[dict]) -> "Retriever":
         # Character n-grams inside words: "Brazilian" still finds "Brazil",
         # and a misspelt name still lands near the right driver.
-        vec = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), sublinear_tf=True, min_df=2)
+        vec = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), sublinear_tf=True,
+                              min_df=2 if len(docs) >= 20 else 1)
         return cls(vec, vec.fit_transform([d["text"] for d in docs]), docs)
 
     def search(self, query: str, k: int = TOP_K) -> list[tuple[float, dict]]:
