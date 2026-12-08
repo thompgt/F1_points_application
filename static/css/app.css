@@ -418,3 +418,43 @@ h3 { font-weight: 700; font-size: 18px; letter-spacing: .04em; }
 .board-extra { font: 500 11px var(--f-mono); color: var(--muted); white-space: nowrap; }
 .board-value { font: 700 15px var(--f-mono); color: var(--white); text-align: right; white-space: nowrap; }
 .board-official { display: block; font: 500 11px var(--f-mono); color: var(--muted); text-decoration: line-through; }
+
+/* ---------- Drivers: profile ---------- */
+
+#profileBody { display: flex; flex-direction: column; gap: 24px; }
+#profileLead a { color: var(--gain); }
+.season-table { font-size: 13px; }
+.season-table caption { caption-side: bottom; text-align: left; padding-top: 10px; }
+.season-table th:first-child, .season-table td:first-child { position: sticky; left: 0; background: var(--panel); z-index: 1; }
+.season-table td { padding: 8px 10px; white-space: nowrap; }
+.season-table td.led { font-weight: 800; color: var(--white); }
+.season-table tr.champion td { background: #241F10; }
+.season-table tr.champion td:first-child { box-shadow: inset 3px 0 0 #F2C200; }
+.season-table tr.champion-rescored td:first-child { box-shadow: inset 3px 0 0 var(--gain); }
+.season-table tr.champion.champion-rescored td:first-child { box-shadow: inset 3px 0 0 #F2C200, inset 6px 0 0 var(--gain); }
+.season-table tfoot td { font-weight: 700; color: var(--white); border-top: 1px solid var(--line-strong); border-bottom: 0; }
+.season-table .team-cell { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+.year-btn {
+  font: 700 14px var(--f-mono); color: var(--white); background: none; border: 0; padding: 4px 0; cursor: pointer;
+  text-decoration: underline dotted var(--muted); text-underline-offset: 4px;
+}
+.year-btn[aria-expanded="true"] { color: var(--gain); }
+.log-row > td { background: var(--bg); padding: 8px 12px 16px; }
+.log-row td:first-child { position: static; }
+.log-table { font-size: 13px; }
+.log-table td { padding: 6px 10px; }
+.log-table a { color: var(--text); }
+.fl { font: 700 10px var(--f-mono); color: #C084FC; }
+.beat { font: 700 10px var(--f-mono); color: var(--gain); text-transform: uppercase; }
+.rate-tiles {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 1px; background: var(--line); border-radius: var(--radius-sm); overflow: hidden;
+}
+.rate-tiles .stat-value { font-size: 22px; }
+.teammate-detail summary { cursor: pointer; font: 600 13px var(--f-body); color: var(--text-2); padding: 6px 0; }
+#versus { display: flex; flex-direction: column; gap: 12px; }
+#versus .surname { text-decoration: none; }
+
+@media (max-width: 720px) {
+  .stat-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
