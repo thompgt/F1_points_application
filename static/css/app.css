@@ -258,7 +258,7 @@ h3 { font-weight: 700; font-size: 18px; letter-spacing: .04em; }
 .data-table td.num, .data-table th.num { text-align: right; font-family: var(--f-mono); }
 .data-table tr.excluded td { opacity: .45; }
 .data-table tr.excluded .who { text-decoration: line-through; }
-.data-table .who { font-weight: 600; color: var(--white); }
+.data-table .who { font-weight: 600; color: var(--white); white-space: nowrap; }
 .data-table .p1 { color: #F2C200; font-weight: 700; }
 .status { font: 500 12px var(--f-mono); color: var(--muted); }
 .status.out { color: var(--loss); }

@@ -53,7 +53,7 @@ export function classificationTable(results) {
     const rows = results.map((r) => `
         <tr>
             <td class="num${r.position === 1 ? ' p1' : ''}">${esc(r.position ?? '—')}</td>
-            <td class="who">${esc(r.driver)}</td>
+            <td class="who">${r.team_color ? `<span class="team-dot" style="background:${esc(r.team_color)}" aria-hidden="true"></span>` : ''}${esc(r.driver)}</td>
             <td>${esc(r.constructor)}</td>
             <td class="num">${pts(r.points)}</td>
             <td class="num">${esc(r.laps ?? '—')}</td>

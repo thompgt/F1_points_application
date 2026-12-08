@@ -415,10 +415,10 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         # Content Security Policy (adjust as needed)
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
-            "script-src 'self' 'unsafe-inline' 'unsafe-eval' cdn.jsdelivr.net cdn.plot.ly cdnjs.cloudflare.com; "
-            "style-src 'self' 'unsafe-inline' cdn.jsdelivr.net cdnjs.cloudflare.com fonts.googleapis.com; "
+            "script-src 'self' 'unsafe-inline' 'unsafe-eval' cdn.plot.ly cdn.jsdelivr.net; "  # jsdelivr: Swagger UI at /api/docs
+            "style-src 'self' 'unsafe-inline' fonts.googleapis.com cdn.jsdelivr.net; "
             "img-src 'self' data: blob:; "
-            "font-src 'self' cdnjs.cloudflare.com fonts.gstatic.com; "
+            "font-src 'self' fonts.gstatic.com; "
             "connect-src 'self';"
         )
         

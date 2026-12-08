@@ -783,12 +783,12 @@ async def read_root(request: Request):
 @app.get('/head-to-head', response_class=HTMLResponse)
 async def head_to_head(request: Request):
     """Serve the head-to-head comparison page"""
-    return templates.TemplateResponse(request, 'head_to_head.html', {"request": request})
+    return templates.TemplateResponse(request, 'head_to_head.html', {"request": request, "active_tab": "h2h"})
 
 
 @app.get('/race-detail', response_class=HTMLResponse)
 async def race_detail(request: Request):
-    return templates.TemplateResponse(request, 'race_detail.html', {"request": request})
+    return templates.TemplateResponse(request, 'race_detail.html', {"request": request, "active_tab": "races"})
 
 @app.get("/api/seasons")
 async def get_seasons():

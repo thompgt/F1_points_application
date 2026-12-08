@@ -172,6 +172,16 @@ def test_race_results_api():
         assert 'race_name' in data
 
 
+def test_race_results_rows_carry_a_team_colour():
+    from team_colors import team_color
+
+    resp = client.post('/api/race-results', json={"season_year": 1988, "race_id": 383})
+    assert resp.status_code == 200
+    winner = resp.json()['results'][0]
+    assert winner['surname'] == 'Berger'
+    assert winner['team_color'] == team_color('Ferrari')
+
+
 def test_race_results_requires_race_number_or_id():
     resp = client.post('/api/race-results', json={"season_year": 2009})
     assert resp.status_code == 422
