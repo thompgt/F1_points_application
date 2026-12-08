@@ -515,3 +515,5 @@ h3 { font-weight: 700; font-size: 18px; letter-spacing: .04em; }
   display: inline-block; padding: 1px 6px; border-radius: 2px; background: #241F10; color: #F2C200;
   font: 700 12px var(--f-mono);
 }
+.team-link { color: var(--text); text-decoration: none; }
+.team-link:hover { color: var(--white); text-decoration: underline; }

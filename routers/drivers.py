@@ -105,6 +105,10 @@ def _constructor_names(constructors: pd.DataFrame) -> pd.Series:
     return constructors.set_index("constructorId")["name"]
 
 
+def _constructor_refs(constructors: pd.DataFrame) -> pd.Series:
+    return constructors.set_index("constructorId")["constructorRef"]
+
+
 # ---------------------------------------------------------------------------
 # Records
 # ---------------------------------------------------------------------------
@@ -186,6 +190,7 @@ async def driver_profile(
         season_max = field.groupby("year")[list(LEADER_STATS)].max()
 
         names = _constructor_names(constructors)
+        refs = _constructor_refs(constructors)
         seasons = []
         for row in _rows(mine):
             year = row["year"]
@@ -198,6 +203,7 @@ async def driver_profile(
                           if row.get(stat) and row[stat] == _plain(season_max.loc[year, stat])]
             team = names.get(row["primary_constructorId"], "")
             row["team_color"] = team_color(team) if team else None
+            row["team_ref"] = refs.get(row["primary_constructorId"])
             seasons.append(row)
 
         career = ds.career_totals(mine)
@@ -310,6 +316,7 @@ async def driver_season_log(
         raise HTTPException(status_code=404, detail=f"No races for '{ref}' in {year}")
 
     names = _constructor_names(constructors)
+    refs = _constructor_refs(constructors)
     people = drivers_frame.set_index("driverId")
     race_info = season_races.set_index("raceId")
     log = []
@@ -324,6 +331,7 @@ async def driver_season_log(
             "name": race["name"],
             "date": _plain(race.get("date")) if pd.notna(race.get("date")) else None,
             "team": names.get(int(row["constructorId"]), ""),
+            "team_ref": refs.get(int(row["constructorId"])),
             "grid": _plain(row["grid"]),
             "result": str(row["positionText"]).strip(),
             "position_order": _plain(row["positionOrder"]),
