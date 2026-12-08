@@ -116,16 +116,6 @@ add_middleware_stack(app, {
 # Include health check routes
 app.include_router(health_router)
 
-# Include modular API routers
-from routers import (
-    chat_router,
-    simulation_router,
-    races_router,
-)
-app.include_router(chat_router)
-app.include_router(simulation_router)
-app.include_router(races_router)
-
 # Prometheus metrics. instrument() adds per-request counters/histograms labelled by
 # *route template* (/api/race/{race_id}, not /api/race/1052) -- concrete ids would
 # mint a new time series per race. expose() serves the text exposition at /metrics,
@@ -1744,6 +1734,18 @@ async def api_h2h_wikipedia(driver1: int, driver2: int, season: Optional[int] = 
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
+# Include modular API routers. This must stay below every definition above:
+# routers/chat.py imports mcp_server, which does `from main import
+# build_enriched_results, ...` at import time -- included any earlier, that
+# import finds a half-initialised main and the app fails to start.
+from routers import (  # noqa: E402
+    chat_router,
+    simulation_router,
+    races_router,
+)
+app.include_router(chat_router)
+app.include_router(simulation_router)
+app.include_router(races_router)
 
 
 # Mount FastMCP Server (SSE transport for Cloud Run & remote AI assistants)

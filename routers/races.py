@@ -74,77 +74,89 @@ async def get_race_results(
             race = races[races['raceId'] == request.race_id]
             if race.empty:
                 raise HTTPException(status_code=404, detail=f"Race ID {request.race_id} not found")
-            race_id = request.race_id
-            race_name = race.iloc[0]['name']
-            race_year = int(race.iloc[0]['year'])
-            race_round = int(race.iloc[0]['round'])
+            race_id = int(request.race_id)
         else:
-            matching_races = races[(races['year'] == request.season) & (races['round'] == request.round)]
-            if matching_races.empty:
-                raise HTTPException(status_code=404, detail=f"Race not found for season {request.season}, round {request.round}")
-            race_id = int(matching_races.iloc[0]['raceId'])
-            race_name = matching_races.iloc[0]['name']
-            race_year = request.season
-            race_round = request.round
+            # Find the race by season and round number
+            season_races = races[races['year'] == request.season_year]
+            if season_races.empty:
+                raise HTTPException(status_code=404, detail=f"No races found for season {request.season_year}")
+            
+            # Find race by round number
+            race = season_races[season_races['round'] == request.race_number]
+            if race.empty:
+                raise HTTPException(status_code=404, detail=f"Race {request.race_number} not found in season {request.season_year}")
+            
+            race_id = int(race.iloc[0]['raceId'])
         
         race_results = results[results['raceId'] == race_id].copy()
-        if race_results.empty:
-            return {
-                "race": {
-                    "raceId": race_id,
-                    "name": race_name,
-                    "year": race_year,
-                    "round": race_round
-                },
-                "results": []
-            }
         
+        if race_results.empty:
+            return {"results": [], "race_name": race.iloc[0].get('name', ''), "round": request.race_number}
+        
+        # Merge with driver and constructor info
         race_results = pd.merge(
             race_results,
-            drivers[['driverId', 'forename', 'surname', 'code', 'number']],
+            drivers[['driverId', 'forename', 'surname']],
             on='driverId',
             how='left'
         )
         race_results = pd.merge(
             race_results,
-            constructors[['constructorId', 'name']],
+            constructors[['constructorId', 'name']].rename(columns={'name': 'constructor'}),
             on='constructorId',
-            how='left',
-            suffixes=('', '_constructor')
+            how='left'
         )
         
-        race_results['positionOrder'] = pd.to_numeric(race_results['positionOrder'], errors='coerce')
+        # Sort by position
         race_results = race_results.sort_values('positionOrder')
         
-        formatted_results = []
+        result_list = []
         for _, row in race_results.iterrows():
-            formatted_results.append({
-                "position": int(row['positionOrder']) if pd.notna(row['positionOrder']) else None,
-                "positionText": str(row.get('positionText', '')),
-                "driver": {
-                    "driverId": int(row['driverId']),
-                    "name": f"{row.get('forename', '')} {row.get('surname', '')}".strip(),
-                    "code": str(row.get('code', '')) if pd.notna(row.get('code')) else None,
-                    "number": int(row['number']) if pd.notna(row.get('number')) and str(row.get('number')).isdigit() else None
-                },
-                "constructor": {
-                    "constructorId": int(row['constructorId']),
-                    "name": str(row.get('name_constructor', ''))
-                },
+            # Format time
+            final_time = None
+            if 'time' in row and pd.notna(row['time']):
+                final_time = row['time']
+            elif 'milliseconds' in row and pd.notna(row['milliseconds']):
+                ms = float(row['milliseconds'])
+                final_time = f"{ms/1000:.3f}s"
+            # Use the actual `position` column to determine finishing (DNF if NaN/null)
+            pos_val = None
+            if 'position' in row and pd.notna(row['position']):
+                try:
+                    pos_val = int(row['position'])
+                except Exception:
+                    pos_val = None
+
+            result_list.append({
+                "position": pos_val,
+                "driver": f"{row.get('forename', '')} {row.get('surname', '')}",
+                "forename": row.get('forename', ''),
+                "surname": row.get('surname', ''),
+                "constructor": row.get('constructor', ''),
+                "constructor_name": row.get('constructor', ''),
+                "points": float(row.get('points', 0)),
                 "grid": int(row['grid']) if pd.notna(row.get('grid')) else None,
-                "laps": int(row['laps']) if pd.notna(row.get('laps')) else None,
-                "status": str(row.get('statusId', '')),
-                "points": float(row.get('points', 0))
+                "final_time": final_time,
+                "status": row.get('status', '') if pd.notna(row.get('status')) else None,
+                "laps": int(row['laps']) if pd.notna(row['laps']) else None
             })
         
+        # Provide race metadata (name, round, date)
+        race_row = race.iloc[0]
+        race_round = None
+        if 'round' in race_row and pd.notna(race_row.get('round')):
+            try:
+                race_round = int(race_row.get('round'))
+            except Exception:
+                race_round = None
+        race_date = str(race_row.get('date')) if pd.notna(race_row.get('date')) else None
+
         return {
-            "race": {
-                "raceId": race_id,
-                "name": race_name,
-                "year": race_year,
-                "round": race_round
-            },
-            "results": formatted_results
+            "results": result_list,
+            "race_name": race_row.get('name', ''),
+            "round": race_round,
+            "date": race_date,
+            "race_id": int(race_row.get('raceId')) if 'raceId' in race_row and pd.notna(race_row.get('raceId')) else None
         }
     except HTTPException:
         raise

@@ -460,6 +460,10 @@ def add_middleware_stack(app: FastAPI, config: Optional[dict] = None):
     logger.info("Middleware stack initialized")
 
 
-def get_logger() -> logging.Logger:
-    """Get the configured logger instance."""
-    return logger
+def get_logger(name: Optional[str] = None) -> logging.Logger:
+    """Get the configured logger, or a named child of it.
+
+    A child of ``f1_api`` propagates to the handler configured above, so its
+    records keep the request-id format; a standalone logger would not.
+    """
+    return logger.getChild(name) if name else logger
