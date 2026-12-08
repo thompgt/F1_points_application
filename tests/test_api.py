@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 from main import app
 
@@ -8,6 +9,7 @@ client = TestClient(app)
 # /api/seasons
 # ============================================================================
 
+@pytest.mark.needs_data
 def test_seasons():
     resp = client.get('/api/seasons')
     assert resp.status_code == 200
@@ -33,6 +35,7 @@ def test_points_systems():
 # /api/calculate-standings
 # ============================================================================
 
+@pytest.mark.needs_data
 def test_calculate_standings_valid():
     """2009: Button's title, and the eight-scorer system's own numbers.
 
@@ -67,12 +70,14 @@ def test_calculate_standings_valid():
     assert data['points_system_name'] == 'Eight-scorer era (2003-2009)'
 
 
+@pytest.mark.needs_data
 def test_standings_are_ordered_by_points_descending():
     resp = client.post('/api/calculate-standings', json={"season_year": 1995})
     totals = [row['adjusted_points'] for row in resp.json()['standings']]
     assert totals == sorted(totals, reverse=True)
 
 
+@pytest.mark.needs_data
 def test_a_retirement_inside_the_top_ten_does_not_score(monkeypatch):
     """End-to-end version of the headline finding, on the season that has it.
 
@@ -94,6 +99,7 @@ def test_a_retirement_inside_the_top_ten_does_not_score(monkeypatch):
     assert sum(row['adjusted_points'] for row in standings) == 8 * 23
 
 
+@pytest.mark.needs_data
 def test_dnfs_plot_behind_the_last_finisher_of_their_own_race():
     """The timeline chart used a fixed 20 for DNFs.
 
@@ -116,6 +122,7 @@ def test_dnfs_plot_behind_the_last_finisher_of_their_own_race():
         )
 
 
+@pytest.mark.needs_data
 def test_calculate_standings_no_data_returns_404():
     # 2029 passes Pydantic's range validation but has no underlying data.
     resp = client.post('/api/calculate-standings', json={"season_year": 2029})
@@ -136,6 +143,7 @@ def test_calculate_standings_season_out_of_range_returns_422():
 # /api/races
 # ============================================================================
 
+@pytest.mark.needs_data
 def test_races_valid_season():
     resp = client.get('/api/races?season=2009')
     assert resp.status_code == 200
@@ -146,11 +154,13 @@ def test_races_valid_season():
         assert 'year' in data['races'][0]
 
 
+@pytest.mark.needs_data
 def test_races_missing_season_returns_422():
     resp = client.get('/api/races')
     assert resp.status_code == 422
 
 
+@pytest.mark.needs_data
 def test_races_season_out_of_range_returns_422():
     resp = client.get('/api/races?season=1800')
     assert resp.status_code == 422
@@ -160,6 +170,7 @@ def test_races_season_out_of_range_returns_422():
 # /api/race-results
 # ============================================================================
 
+@pytest.mark.needs_data
 def test_race_results_api():
     resp = client.post('/api/race-results', json={
         "season_year": 2023,
@@ -173,6 +184,7 @@ def test_race_results_api():
         assert 'race_name' in data
 
 
+@pytest.mark.needs_data
 def test_race_results_rows_carry_a_team_colour():
     from team_colors import team_color
 
@@ -183,11 +195,13 @@ def test_race_results_rows_carry_a_team_colour():
     assert winner['team_color'] == team_color('Ferrari')
 
 
+@pytest.mark.needs_data
 def test_race_results_requires_race_number_or_id():
     resp = client.post('/api/race-results', json={"season_year": 2009})
     assert resp.status_code == 422
 
 
+@pytest.mark.needs_data
 def test_race_results_unknown_race_id_returns_404():
     resp = client.post('/api/race-results', json={"season_year": 2009, "race_id": 999999})
     assert resp.status_code == 404
@@ -197,6 +211,7 @@ def test_race_results_unknown_race_id_returns_404():
 # /api/drivers
 # ============================================================================
 
+@pytest.mark.needs_data
 def test_drivers_all():
     resp = client.get('/api/drivers')
     assert resp.status_code == 200
@@ -206,6 +221,7 @@ def test_drivers_all():
     assert len(data['drivers']) > 0
 
 
+@pytest.mark.needs_data
 def test_drivers_filtered_by_season():
     resp = client.get('/api/drivers?season=2009')
     assert resp.status_code == 200
@@ -217,6 +233,7 @@ def test_drivers_filtered_by_season():
 # /api/head-to-head
 # ============================================================================
 
+@pytest.mark.needs_data
 def test_head_to_head_basic():
     # pick two driver ids from dataset (1 and 3 are typical)
     resp = client.get('/api/head-to-head?driver1_id=1&driver2_id=3&mode=season')
@@ -235,6 +252,7 @@ def test_head_to_head_same_driver_returns_422():
 # /api/h2h-wikipedia
 # ============================================================================
 
+@pytest.mark.needs_data
 def test_h2h_wikipedia():
     resp = client.get('/api/h2h-wikipedia?driver1=1&driver2=3')
     assert resp.status_code == 200
@@ -246,6 +264,7 @@ def test_h2h_wikipedia():
 # /api/race/{race_id}
 # ============================================================================
 
+@pytest.mark.needs_data
 def test_race_detail_valid():
     resp = client.get('/api/race/1')
     assert resp.status_code == 200
@@ -254,6 +273,7 @@ def test_race_detail_valid():
     assert 'results' in data
 
 
+@pytest.mark.needs_data
 def test_race_detail_not_found():
     resp = client.get('/api/race/999999')
     assert resp.status_code == 404
@@ -454,6 +474,7 @@ def test_unparseable_trusted_proxy_entries_are_dropped_not_trusted():
     assert _is_trusted('203.0.113.9', limiter.trusted_proxies) is False
 
 
+@pytest.mark.needs_data
 def test_standings_carry_the_real_result_alongside_the_recalculated_one():
     """1988 is the season the redesigned page leads with.
 
@@ -483,6 +504,7 @@ def test_standings_carry_the_real_result_alongside_the_recalculated_one():
     assert all(isinstance(w['raceId'], int) for w in winners)
 
 
+@pytest.mark.needs_data
 def test_chart_lines_are_coloured_by_team_with_teammates_dashed():
     import json
 

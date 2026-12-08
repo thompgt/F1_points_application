@@ -9,6 +9,9 @@ from config import data_path
 import driver_stats as ds
 import driver_stats_store as store
 
+# Every test here reads the local datasets in data/ (not in git).
+pytestmark = pytest.mark.needs_data
+
 NA = ["\\N"]
 
 

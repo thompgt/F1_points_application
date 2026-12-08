@@ -584,6 +584,11 @@ is the path a fresh clone actually takes, so testing against it is testing what
 people run. You can also import `main` directly with no `.env` and no database
 to verify that the application boots cleanly.
 
+Tests that read the datasets are marked `@pytest.mark.needs_data`. The data is
+local-only, so when `data/` is empty (as in CI) those tests are skipped and the
+rest still run; `pytest -rs` lists what was skipped. Locally, with `data/`
+filled, every test runs.
+
 ### Using the app
 
 1. Pick a season from the dropdown.

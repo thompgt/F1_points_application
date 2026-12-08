@@ -338,6 +338,7 @@ def real_data():
         ("modern_no_fl", 2025, 2026),
     ],
 )
+@pytest.mark.needs_data
 def test_scoring_reproduces_the_official_points_column(real_data, system_key, first_year, last_year):
     """Score a whole era and demand an exact match with what the FIA awarded.
 
@@ -360,6 +361,7 @@ def test_scoring_reproduces_the_official_points_column(real_data, system_key, fi
     )
 
 
+@pytest.mark.needs_data
 def test_1955_argentina_shared_drives_match_the_official_split(real_data):
     """The race that motivated the shared-drive rule, checked end to end."""
     results, races = real_data
@@ -377,6 +379,7 @@ def test_1955_argentina_shared_drives_match_the_official_split(real_data):
     assert scored["adjusted_points"].sum() == pytest.approx(23.0)
 
 
+@pytest.mark.needs_data
 def test_1991_australia_pays_half_points(real_data):
     """Stopped after 14 laps; the FIA halved it and so must we."""
     results, races = real_data
@@ -390,6 +393,7 @@ def test_1991_australia_pays_half_points(real_data):
     assert winner["adjusted_points"].iloc[0] == 5.0
 
 
+@pytest.mark.needs_data
 def test_no_retirement_in_the_whole_dataset_scores(real_data):
     """The headline finding: 338 rows had positionOrder <= 10 with a null position."""
     results, races = real_data

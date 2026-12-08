@@ -1,5 +1,6 @@
 """Unit tests for the What-If Scenario position promotion and scoring in ``scoring.py``."""
 
+import pytest
 import pandas as pd
 
 from scoring import (
@@ -138,6 +139,7 @@ from main import app
 client = TestClient(app)
 
 
+@pytest.mark.needs_data
 def test_api_what_if_2021_exclude_hamilton_and_verstappen():
     """Excluding Verstappen (830) and Hamilton (1) from 2021 should make Bottas champion."""
     resp = client.post(

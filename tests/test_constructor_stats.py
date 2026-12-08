@@ -7,6 +7,9 @@ from config import data_path
 
 import constructor_stats as cs
 
+# Every test here reads the local datasets in data/ (not in git).
+pytestmark = pytest.mark.needs_data
+
 NA = ["\\N"]
 
 

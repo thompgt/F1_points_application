@@ -25,6 +25,7 @@ def test_mcp_list_points_systems():
     assert "2025" in ids
 
 
+@pytest.mark.needs_data
 def test_mcp_calculate_championship_standings_2021():
     """Verify 2021 championship recalculation produces expected top finishers."""
     standings = mcp_server.calculate_championship_standings(season_year=2021, top_n=5)
@@ -43,6 +44,7 @@ def test_mcp_calculate_championship_standings_2021():
     assert p2["points"] == 379.5
 
 
+@pytest.mark.needs_data
 def test_mcp_calculate_championship_standings_custom_rules():
     """Verify calculating 2021 under 1991-2002 10-6-4-3-2-1 rules."""
     system_1991 = [10, 6, 4, 3, 2, 1]
@@ -58,6 +60,7 @@ def test_mcp_calculate_championship_standings_custom_rules():
     assert standings[0]["points"] > standings[1]["points"]
 
 
+@pytest.mark.needs_data
 def test_mcp_head_to_head_comparison():
     """Verify head-to-head comparison between Hamilton and Rosberg in 2016."""
     h2h = mcp_server.get_driver_head_to_head("Hamilton", "Rosberg", season=2016)
@@ -76,6 +79,7 @@ def test_mcp_head_to_head_comparison():
     assert h2h["driver2"]["points"] == 391.0
 
 
+@pytest.mark.needs_data
 def test_mcp_head_to_head_validation():
     """Verify invalid comparisons raise errors."""
     with pytest.raises(ValueError, match="Cannot compare a driver with themselves"):
@@ -85,6 +89,7 @@ def test_mcp_head_to_head_validation():
         mcp_server.get_driver_head_to_head("NonExistentDriver12345", "Rosberg")
 
 
+@pytest.mark.needs_data
 def test_mcp_get_race_results():
     """Verify race results lookup by round and by name."""
     # Lookup round 1 of 2021
@@ -102,6 +107,7 @@ def test_mcp_get_race_results():
     assert "Verstappen" in res_ad["results"][0]["driver"]
 
 
+@pytest.mark.needs_data
 def test_mcp_get_season_races():
     """Verify getting season race calendar."""
     calendar = mcp_server.get_season_races(2021)
@@ -110,6 +116,7 @@ def test_mcp_get_season_races():
     assert calendar[-1]["round"] == 22
 
 
+@pytest.mark.needs_data
 def test_mcp_resources_and_prompts():
     """Verify resource definitions and prompt generation."""
     seasons_json = mcp_server.list_available_seasons()
@@ -142,6 +149,7 @@ def test_mcp_sse_mount(client):
     assert response.status_code == 400
 
 
+@pytest.mark.needs_data
 def test_chat_assistant_recalculate(client):
     """Verify /api/chat handles championship recalculation queries."""
     resp = client.post("/api/chat", json={"message": "Who won the 2008 championship with modern points?"})
@@ -153,6 +161,7 @@ def test_chat_assistant_recalculate(client):
     assert len(data["suggestions"]) > 0
 
 
+@pytest.mark.needs_data
 def test_chat_assistant_head_to_head(client):
     """Verify /api/chat handles head-to-head comparison queries."""
     resp = client.post("/api/chat", json={"message": "Compare Hamilton vs Alonso in 2007"})
@@ -163,6 +172,7 @@ def test_chat_assistant_head_to_head(client):
     assert "Alonso" in data["reply"]
 
 
+@pytest.mark.needs_data
 def test_chat_assistant_race_results(client):
     """Verify /api/chat handles race result queries."""
     resp = client.post("/api/chat", json={"message": "Who won Monaco 2021?"})

@@ -1,8 +1,12 @@
 """The Drivers API: records, profiles, race logs and career head-to-heads."""
 
+import pytest
 from fastapi.testclient import TestClient
 
 from main import app
+
+# Every test here reads the local datasets in data/ (not in git).
+pytestmark = pytest.mark.needs_data
 
 client = TestClient(app)
 

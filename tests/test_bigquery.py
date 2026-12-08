@@ -1,5 +1,6 @@
 """Unit tests for BigQuery seeder script, schema mapping, and fallback loader."""
 
+import pytest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pandas as pd
@@ -42,6 +43,7 @@ def test_bigquery_build_schema():
     assert field_dict["points"].field_type == "FLOAT"
 
 
+@pytest.mark.needs_data
 def test_bigquery_clean_csv_loading():
     """Verify CSV loader reads files with nullable Int64 types."""
     df_seasons = load_clean_csv("seasons", DATA_DIR)
@@ -50,6 +52,7 @@ def test_bigquery_clean_csv_loading():
     assert str(df_seasons["year"].dtype) == "Int64"
 
 
+@pytest.mark.needs_data
 def test_bigquery_seeder_dry_run():
     """Verify dry_run parses all tables and returns row count summaries."""
     summary = seed_bigquery(
@@ -66,6 +69,7 @@ def test_bigquery_seeder_dry_run():
     assert summary["constructor_standings"] > 10000
 
 
+@pytest.mark.needs_data
 def test_main_bigquery_fallback_on_error(monkeypatch):
     """Verify _load_data_cached falls back to CSV if BigQuery raises an error."""
     monkeypatch.setenv("BIGQUERY_DATASET", "invalid_mock_dataset")
