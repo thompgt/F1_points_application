@@ -181,7 +181,14 @@ def predict_race(race_id: int) -> Optional[dict]:
     race = frame[frame["raceId"] == race_id]
     if race.empty:
         return None
-    race = race.assign(predicted=_ranked(race, model.predict(race[FEATURES])))
+    # Predict with the features the saved model was trained on, not this module's
+    # current list: a model reloaded after a retrain may predate or postdate the code.
+    used = list(getattr(model, "feature_names_in_", FEATURES))
+    missing = [f for f in used if f not in race.columns]
+    if missing:
+        raise RuntimeError(f"the saved model needs features this code does not build: {missing}; "
+                           "retrain it or deploy the matching code")
+    race = race.assign(predicted=_ranked(race, model.predict(race[used])))
     rows = [{
         "driverId": int(r.driverId),
         "grid": int(r.grid_eff),

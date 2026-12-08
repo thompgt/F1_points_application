@@ -217,3 +217,26 @@ def test_position_frame_without_qualifying_keeps_the_columns():
     frame = position_model.build_frame(results, races)
     assert set(position_model.FEATURES) <= set(frame.columns)
     assert frame["quali_gap_pole_pct"].isna().all()
+
+
+def test_prediction_uses_the_saved_models_own_features(monkeypatch):
+    from ml import position_model
+
+    races = pd.DataFrame({"raceId": [1], "year": [2024], "round": [1], "circuitId": [1], "date": ["2024-03-01"]})
+    results = pd.DataFrame({"raceId": [1, 1], "driverId": [1, 2], "constructorId": [1, 1], "grid": [2, 1],
+                            "positionOrder": [1, 2], "position": [1, 2]})
+    frame = position_model.build_frame(results, races)
+
+    class OldModel:  # trained before the qualifying features existed
+        feature_names_in_ = np.array(["grid_frac"])
+
+        def predict(self, X):
+            assert list(X.columns) == ["grid_frac"]
+            return X["grid_frac"].to_numpy()
+
+    monkeypatch.setattr(position_model, "_artifacts", lambda: (OldModel(), None, frame))
+    assert [d["predicted"] for d in position_model.predict_race(1)["drivers"]] == [1, 2]
+
+    OldModel.feature_names_in_ = np.array(["grid_frac", "a_feature_from_the_future"])
+    with pytest.raises(RuntimeError, match="a_feature_from_the_future"):
+        position_model.predict_race(1)
