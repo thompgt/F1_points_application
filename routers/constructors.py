@@ -134,7 +134,7 @@ async def constructors_list(
     teams = data[4].set_index("constructorId").join(span, how="inner").reset_index()
     teams = teams.sort_values(["races", "name"], ascending=[False, True])
     return {"constructors": [
-        {"id": int(t["constructorId"]), "ref": t["constructorRef"], "name": t["name"],
+        {"id": int(t["constructorId"]), "ref": t["constructorRef"], "name": t["name"], "color": team_color(t["name"]),
          "first_year": int(t["first_year"]), "last_year": int(t["last_year"]), "races": int(t["races"])}
         for _, t in teams.iterrows()
     ]}

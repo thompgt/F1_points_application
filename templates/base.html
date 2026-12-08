@@ -24,6 +24,7 @@
             {% endfor %}
             {# A page of its own, not a tab: no data-tab, so app.js leaves the click alone. #}
             <a href="/drivers"{% if active_tab == 'drivers' %} aria-current="page"{% endif %}>Drivers</a>
+            <a href="/constructors"{% if active_tab == 'constructors' %} aria-current="page"{% endif %}>Constructors</a>
         </nav>
         <button type="button" class="btn btn-ghost" data-open-chat>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>

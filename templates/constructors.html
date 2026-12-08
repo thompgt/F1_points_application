@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+
+{% block title %}Constructors — all-time records — F1 Points Calculator{% endblock %}
+
+{% block controls %}
+<section class="control-strip" aria-label="Records controls">
+    <div class="wrap">
+        <div class="field field-system">
+            <label for="recordsSystem">Score every season under</label>
+            <select id="recordsSystem"><option value="official">Official (as awarded)</option></select>
+        </div>
+        <div class="field field-search">
+            <label for="teamSearch">Find a constructor</label>
+            <input type="search" id="teamSearch" list="teamOptions" placeholder="Type a name, e.g. Williams" autocomplete="off">
+            <datalist id="teamOptions"></datalist>
+        </div>
+    </div>
+    <div class="kerb" aria-hidden="true"></div>
+</section>
+{% endblock %}
+
+{% block content %}
+<section class="verdict">
+    <div class="verdict-copy">
+        <div class="tag-row"><span class="tag">Constructors</span><span class="tag-meta" id="recordsSpan"></span></div>
+        <h1 id="recordsTitle">All-time records</h1>
+        <p id="recordsLead">Every team since 1950, rescored under the system you choose.</p>
+    </div>
+</section>
+
+<div id="recordsLoading" class="loading"><span class="spinner" aria-hidden="true"></span>Rescoring history…</div>
+
+<div id="recordsBody" hidden>
+    <section class="record-group" data-group="career">
+        <h2>All time</h2>
+        <div class="board-grid"></div>
+    </section>
+    <section class="record-group" data-group="season">
+        <h2>Single season</h2>
+        <div class="board-grid"></div>
+    </section>
+    <section class="panel"><div class="panel-body">
+        <h2>Every team</h2>
+        <p class="fine">Most races first. Click a team for its season-by-season history.</p>
+        <div class="team-grid" id="teamGrid"></div>
+    </div></section>
+    <p class="fine" id="recordsCaveats">
+        The constructors' championship began in 1958; before 1979 only a team's best-placed car scored, and official
+        totals keep every exclusion of their day (McLaren, 2007). A rescoring counts every car in every season from 1950,
+        with no sprints. Podiums are counted per car. Poles are counted from starting on pole.
+    </p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/static/js/constructors-page.js"></script>
+{% endblock %}
