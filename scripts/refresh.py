@@ -43,7 +43,7 @@ from ml import registry  # noqa: E402
 BACKUP_DIR = DATA_DIR / "backups"
 KEEP_BACKUPS = 3
 
-POSITION_INPUTS = ["results.csv", "races.csv"]
+POSITION_INPUTS = ["results.csv", "races.csv", "qualifying.csv"]
 TYRE_INPUTS = ["tyre.db"]
 RAG_INPUTS = ["results.csv", "races.csv", "drivers.csv", "constructors.csv", "circuits.csv",
               "driver_standings.csv", "tyre.db"]

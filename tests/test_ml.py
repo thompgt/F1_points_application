@@ -187,3 +187,33 @@ def test_position_features_only_look_backwards():
     first = frame.sort_values("date").groupby("driverId").head(1)
     assert first["driver_form"].isna().all(), "a debut has no form"
     assert np.isfinite(frame["grid_frac"]).all()
+
+
+def test_quali_gaps_to_pole_and_teammate():
+    from ml import position_model
+
+    quali = pd.DataFrame({
+        "raceId": [1, 1, 1, 1],
+        "driverId": [10, 11, 20, 21],
+        "q1": ["1:31.000", "1:31.500", "1:32.000", None],
+        "q2": ["1:30.000", None, None, None],
+        "q3": [None, None, None, None],
+    })
+    results = pd.DataFrame({"raceId": [1] * 4, "driverId": [10, 11, 20, 21], "constructorId": [1, 1, 2, 2]})
+    gaps = position_model.quali_gaps(quali, results).set_index("driverId")
+    assert gaps.loc[10, "quali_gap_pole_pct"] == 0           # best of Q1/Q2 is pole
+    assert gaps.loc[11, "quali_gap_pole_pct"] == pytest.approx(1.5 / 90 * 100)
+    assert gaps.loc[10, "quali_gap_teammate_pct"] == pytest.approx((90 / 91.5 - 1) * 100)
+    assert np.isnan(gaps.loc[20, "quali_gap_teammate_pct"])  # teammate set no time
+    assert 21 not in gaps.index
+
+
+def test_position_frame_without_qualifying_keeps_the_columns():
+    from ml import position_model
+
+    races = pd.DataFrame({"raceId": [1], "year": [2024], "round": [1], "circuitId": [1], "date": ["2024-03-01"]})
+    results = pd.DataFrame({"raceId": [1, 1], "driverId": [1, 2], "constructorId": [1, 1], "grid": [1, 2],
+                            "positionOrder": [1, 2], "position": [1, 2]})
+    frame = position_model.build_frame(results, races)
+    assert set(position_model.FEATURES) <= set(frame.columns)
+    assert frame["quali_gap_pole_pct"].isna().all()

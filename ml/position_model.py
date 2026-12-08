@@ -1,7 +1,8 @@
 """Finishing position predictor: where should each driver have finished?
 
-Uses only what was known before the race: grid slot, the driver's and the
-team's recent form, the driver's record at the circuit and their recent
+Uses only what was known before the race: grid slot, qualifying pace (gap to
+pole and to the teammate, from data/qualifying.csv when present), the driver's
+and the team's recent form, the driver's record at the circuit and their recent
 retirement rate. Every form feature looks only at earlier races, so there is no
 leakage from the race being predicted.
 
@@ -36,16 +37,48 @@ DNF_RACES = 10
 
 FEATURES = [
     "grid_frac", "field_size", "driver_form", "team_form", "driver_circuit_form",
-    "driver_dnf_rate", "races_started",
+    "driver_dnf_rate", "races_started", "quali_gap_pole_pct", "quali_gap_teammate_pct",
 ]
+QUALI_SESSIONS = ["q1", "q2", "q3"]
 
 
-def _load() -> tuple[pd.DataFrame, pd.DataFrame]:
+def _load() -> tuple[pd.DataFrame, pd.DataFrame, Optional[pd.DataFrame]]:
     read = lambda name: pd.read_csv(data_path(f"{name}.csv"), na_values=["\\N"])  # noqa: E731
-    return read("results"), read("races")
+    quali = read("qualifying") if data_path("qualifying.csv").is_file() else None
+    return read("results"), read("races"), quali
 
 
-def build_frame(results: pd.DataFrame, races: pd.DataFrame) -> pd.DataFrame:
+def _lap_seconds(text: pd.Series) -> pd.Series:
+    """'1:29.708' -> 89.708; anything unparseable -> NaN."""
+    parts = text.astype(object).where(text.notna(), "").astype(str).str.extract(r"^(?:(\d+):)?(\d+(?:\.\d+)?)$")
+    minutes = pd.to_numeric(parts[0], errors="coerce").astype(float).fillna(0.0)
+    return minutes * 60 + pd.to_numeric(parts[1], errors="coerce").astype(float)
+
+
+def quali_gaps(qualifying: pd.DataFrame, results: pd.DataFrame) -> pd.DataFrame:
+    """Per (raceId, driverId): best qualifying lap as % slower than pole, and than the teammate.
+
+    The best lap is the fastest of Q1/Q2/Q3. Later sessions run on a faster
+    track, which flatters the drivers who reached them, but that is pace too.
+    The teammate is the other driver of the same constructor in that race.
+    """
+    sessions = [c for c in QUALI_SESSIONS if c in qualifying]
+    q = qualifying[["raceId", "driverId"]].copy()
+    q["best_s"] = pd.concat([_lap_seconds(qualifying[c]) for c in sessions], axis=1).min(axis=1)
+    q = q.dropna(subset=["best_s"])
+    q["quali_gap_pole_pct"] = (q["best_s"] / q.groupby("raceId")["best_s"].transform("min") - 1) * 100
+    teams = results[["raceId", "driverId", "constructorId"]].drop_duplicates(["raceId", "driverId"])
+    q = q.merge(teams, on=["raceId", "driverId"], how="left")
+    group = q.groupby(["raceId", "constructorId"])["best_s"]
+    count = group.transform("count")
+    # The other car's time is (team total - mine) / (cars - 1); undefined for a lone entry.
+    others = ((group.transform("sum") - q["best_s"]) / (count - 1)).where(count > 1)
+    q["quali_gap_teammate_pct"] = (q["best_s"] / others - 1) * 100
+    return q[["raceId", "driverId", "quali_gap_pole_pct", "quali_gap_teammate_pct"]]
+
+
+def build_frame(results: pd.DataFrame, races: pd.DataFrame,
+                qualifying: Optional[pd.DataFrame] = None) -> pd.DataFrame:
     """One row per (race, driver) with pre-race features and the real finish."""
     df = results.merge(races[["raceId", "year", "round", "circuitId", "date"]], on="raceId")
     df = df[df["year"] >= FIRST_YEAR].copy()
@@ -71,6 +104,11 @@ def build_frame(results: pd.DataFrame, races: pd.DataFrame) -> pd.DataFrame:
     team_race["team_form"] = team_race.groupby("constructorId")["finish_frac"].transform(
         lambda s: s.shift(1).rolling(FORM_RACES, min_periods=1).mean())
     df = df.merge(team_race[["constructorId", "raceId", "team_form"]], on=["constructorId", "raceId"], how="left")
+    # Missing qualifying (no file, pre-1994, no time set) stays NaN; the model handles NaN.
+    if qualifying is not None and not qualifying.empty:
+        df = df.merge(quali_gaps(qualifying, results), on=["raceId", "driverId"], how="left")
+    else:
+        df["quali_gap_pole_pct"] = df["quali_gap_teammate_pct"] = np.nan
     return df
 
 
