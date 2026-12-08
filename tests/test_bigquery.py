@@ -57,11 +57,12 @@ def test_bigquery_seeder_dry_run():
         dry_run=True,
         data_dir=REPO_ROOT,
     )
-    assert len(summary) == 6
+    assert len(summary) == 7
     assert summary["results"] > 20000
     assert summary["races"] > 1000
     assert summary["drivers"] > 800
     assert summary["seasons"] > 70
+    assert summary["constructor_standings"] > 10000
 
 
 def test_main_bigquery_fallback_on_error(monkeypatch):

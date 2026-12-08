@@ -137,6 +137,19 @@ TABLE_SCHEMAS: Dict[str, Dict] = {
             ("wins", "INTEGER", "NULLABLE", "Total race wins in the season up to this race"),
         ],
     },
+    "constructor_standings": {
+        "csv": "constructor_standings.csv",
+        "clustering_fields": ["raceId", "constructorId"],
+        "schema": [
+            ("constructorStandingsId", "INTEGER", "REQUIRED", "Unique standing entry identifier"),
+            ("raceId", "INTEGER", "REQUIRED", "Foreign key to races table"),
+            ("constructorId", "INTEGER", "REQUIRED", "Foreign key to constructors table"),
+            ("points", "FLOAT", "NULLABLE", "Cumulative constructors' points after this race"),
+            ("position", "INTEGER", "NULLABLE", "Constructors' championship position"),
+            ("positionText", "STRING", "NULLABLE", "Constructors' championship position as text"),
+            ("wins", "INTEGER", "NULLABLE", "Team race wins in the season up to this race"),
+        ],
+    },
 }
 
 

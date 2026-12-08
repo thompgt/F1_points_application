@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Optional, Tuple
+from typing import Tuple
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -60,7 +60,6 @@ async def get_points_systems():
 async def calculate_standings_api(request: StandingsRequest):
     """Calculate standings for a given season with optional custom points system."""
     from main import (
-        DEFAULT_POINTS,
         build_enriched_results,
         calculate_standings,
         create_cumulative_points_chart,
@@ -68,7 +67,6 @@ async def calculate_standings_api(request: StandingsRequest):
         create_constructors_cumulative_chart,
     )
     try:
-        points_system = DEFAULT_POINTS if request.points_system is None else request.points_system
 
         with metrics.observe_points_calculation(request.points_system):
             adjusted_results_with_races = build_enriched_results(

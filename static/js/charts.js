@@ -4,7 +4,7 @@
 // layout (the PDF report draws the same figures on white). Here the layout is
 // swapped for the dark one; trace colours are left as the server set them.
 
-const FONT = 'Inter, system-ui, sans-serif';
+const FONT = 'Titillium Web, system-ui, sans-serif';
 const MONO = 'JetBrains Mono, monospace';
 
 const AXIS = {

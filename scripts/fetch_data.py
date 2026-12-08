@@ -5,13 +5,14 @@ Three groups of files live at the repo root, and they are not the same kind of
 thing:
 
 **Required seed CSVs** -- ``results``, ``races``, ``drivers``, ``seasons``,
-``constructors``, ``driver_standings``. These are tracked in git. ``load_data()``
+``constructors``, ``driver_standings``, ``constructor_standings``. These are
+tracked in git (the Constructors section reads ``constructor_standings``). ``load_data()``
 falls back to them whenever the database is unreachable or unseeded, the health
 probe checks for them, and the test suite scores whole eras of ``results.csv``
 against Ergast's own points column. A clone without them cannot start.
 
 **Optional bulk CSVs** -- ``lap_times`` (18 MB), ``constructor_results``,
-``constructor_standings``, ``circuits``. Nothing in the codebase reads any of
+``circuits``. Nothing in the codebase reads any of
 them. They are no longer tracked; fetch them here if you want them.
 
 **Derived files** -- ``adjusted_results.csv`` is output, not input: it is what
@@ -49,12 +50,12 @@ REQUIRED = {
     "seasons.csv": (70, ("year",)),
     "constructors.csv": (200, ("constructorId", "name")),
     "driver_standings.csv": (30000, ("driverStandingsId", "raceId", "driverId", "points")),
+    "constructor_standings.csv": (10000, ("constructorStandingsId", "raceId", "constructorId", "points", "position")),
 }
 
 OPTIONAL = (
     "lap_times.csv",
     "constructor_results.csv",
-    "constructor_standings.csv",
     "circuits.csv",
 )
 

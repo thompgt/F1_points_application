@@ -9,7 +9,7 @@ const state = { system: params.get('system') || 'official', data: null, logs: ne
 const PLOT_LAYOUT = {
     paper_bgcolor: 'rgba(0,0,0,0)',
     plot_bgcolor: 'rgba(0,0,0,0)',
-    font: { family: 'Inter, sans-serif', color: '#C4C8CF', size: 12 },
+    font: { family: 'Titillium Web, sans-serif', color: '#C4C8CF', size: 12 },
     margin: { t: 8, r: 16, b: 40, l: 48 },
     xaxis: { gridcolor: '#22252B', tickfont: { family: 'JetBrains Mono, monospace', color: '#9CA3AF' } },
     yaxis: { gridcolor: '#22252B', zerolinecolor: '#33373F', tickfont: { family: 'JetBrains Mono, monospace', color: '#9CA3AF' } },
@@ -109,7 +109,9 @@ function seasonRow(season, rescored, width) {
     const keys = seasonColumns(rescored).slice(2).map(([, key]) => key).filter(Boolean);
     return `<tr class="season-row${official}${rescoredChamp}" data-year="${season.year}">
         <td><button type="button" class="year-btn" aria-expanded="false" data-year="${season.year}">${season.year}</button></td>
-        <td class="team-cell"><span class="team-dot" style="background:${esc(season.team_color || '#6B7280')}"></span>${esc(season.teams)}</td>
+        <td class="team-cell"><span class="team-dot" style="background:${esc(season.team_color || '#6B7280')}"></span>${season.team_ref
+            ? `<a class="team-link" href="/constructors/${encodeURIComponent(season.team_ref)}?system=${encodeURIComponent(state.system)}">${esc(season.teams)}</a>`
+            : esc(season.teams)}</td>
         ${keys.map((key) => cell(season, key)).join('')}
         ${deltaCell}
     </tr>
@@ -168,7 +170,7 @@ async function toggleLog(year) {
         return `<tr>
             <td class="num">${r.round}</td>
             <td><a href="/race-detail?season=${year}&race=${r.raceId}">${esc(r.name.replace(' Grand Prix', ' GP'))}</a></td>
-            <td>${esc(r.team)}</td>
+            <td>${r.team_ref ? `<a href="/constructors/${encodeURIComponent(r.team_ref)}?system=${encodeURIComponent(state.system)}">${esc(r.team)}</a>` : esc(r.team)}</td>
             <td class="num">${r.grid || 'PL'}</td>
             <td class="num ${r.result === '1' ? 'p1' : ''} ${finished ? '' : 'status out'}">${esc(r.result)}${r.fastest_lap ? ' <span class="fl" title="Fastest lap">FL</span>' : ''}</td>
             <td class="num">${pts(r.official_points)}</td>

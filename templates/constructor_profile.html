@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+
+{% block title %}Constructor — F1 Points Calculator{% endblock %}
+
+{% block controls %}
+<section class="control-strip" aria-label="Profile controls">
+    <div class="wrap">
+        <a class="btn btn-ghost" id="backToRecords" href="/constructors">← All-time records</a>
+        <div class="field field-system">
+            <label for="profileSystem">Rescore the history under</label>
+            <select id="profileSystem"><option value="official">Official (as awarded)</option></select>
+        </div>
+    </div>
+    <div class="kerb" aria-hidden="true"></div>
+</section>
+{% endblock %}
+
+{% block content %}
+<div data-constructor-ref="{{ constructor_ref }}" id="profileRoot" hidden></div>
+
+<section class="verdict team-verdict" aria-live="polite">
+    <div class="verdict-copy">
+        <div class="tag-row" id="profileTags"><span class="tag">Constructor</span></div>
+        <h1 id="profileName">Loading…</h1>
+        <p id="profileLead"></p>
+    </div>
+    <div class="stat-tiles" id="profileTiles" hidden></div>
+</section>
+
+<div id="profileBody" hidden>
+    <section class="panel"><div class="panel-body">
+        <div class="panel-head">
+            <h2>Season by season</h2>
+            <p class="fine" id="seasonHint">Line-up: the two drivers with the most starts, with where each finished in the drivers’ championship. Click a year for every race.</p>
+        </div>
+        <div class="table-scroll"><table class="data-table season-table team-season-table" id="seasonTable"></table></div>
+    </div></section>
+
+    <div class="split">
+        <section class="panel main-col"><div class="panel-body">
+            <h2>Wins, poles and podiums</h2>
+            <div id="haulChart" class="chart"></div>
+        </div></section>
+        <section class="panel side-col"><div class="panel-body">
+            <h2>Constructors’ championship</h2>
+            <div id="positionChart" class="chart"></div>
+        </div></section>
+    </div>
+
+    <section class="panel"><div class="panel-body">
+        <h2>Everyone who drove for them</h2>
+        <p class="fine">Most starts first. Gold years: drivers’ titles won with the team.</p>
+        <div class="table-scroll"><table class="data-table" id="rosterTable"></table></div>
+    </div></section>
+
+    <p class="fine">
+        The constructors’ championship began in 1958; before 1979 only a team’s best-placed car scored. Official points
+        include sprints and any exclusion of their day; a rescoring counts every car in every Grand Prix and no sprints.
+        Podiums are counted per car. Poles are counted from starting on pole (there is no qualifying table).
+    </p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/static/js/constructor-page.js"></script>
+{% endblock %}

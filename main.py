@@ -9,7 +9,7 @@ load_dotenv()
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import HTMLResponse
 from fastapi.requests import Request
 from fastapi.middleware.cors import CORSMiddleware
 import pandas as pd
@@ -28,16 +28,12 @@ from typing import List, Optional
 from pathlib import Path
 import warnings
 from functools import lru_cache
-from season_simulator import simulate_season
 from db import init_db, HeadToHeadCache, SessionLocal, engine
 
 # Import new modules for validation, middleware, and health checks
 from validators import (
     StandingsRequest,
-    SimulateSeasonRequest,
-    RaceResultsRequest,
-    WhatIfRequest,
-    ChatRequest
+    WhatIfRequest
 )
 from middleware import add_middleware_stack, get_logger
 from health import router as health_router
@@ -45,7 +41,6 @@ from prometheus_fastapi_instrumentator import Instrumentator
 import metrics
 import scoring
 from team_colors import team_color
-import gcs_storage
 
 # Optional Redis
 
@@ -236,6 +231,31 @@ def load_data():
 # Callers (and tests) that reach for load_data.cache_clear() still find it.
 load_data.cache_clear = _load_data_cached.cache_clear
 load_data.cache_info = _load_data_cached.cache_info
+
+CONSTRUCTOR_STANDINGS_COLUMNS = ['constructorStandingsId', 'raceId', 'constructorId', 'points',
+                                 'position', 'positionText', 'wins']
+
+
+@lru_cache(maxsize=1)
+def load_constructor_standings() -> pd.DataFrame:
+    """The constructors' championship after every round, for the Constructors section.
+
+    Kept apart from the six core tables on purpose: a database seeded before the
+    table existed still serves every other page from SQL, and this one falls back
+    to the CSV on its own. With neither, official constructor positions are blank.
+    """
+    try:
+        with engine.connect() as conn:
+            frame = pd.read_sql_table('constructor_standings', conn)
+        if not frame.empty:
+            return frame
+    except Exception as exc:
+        logger.info(f"constructor_standings not in the database ({exc.__class__.__name__}); reading the CSV")
+    path = Path('constructor_standings.csv')
+    if path.is_file():
+        return pd.read_csv(path, na_values=['\\N'])
+    logger.warning("No constructor_standings table or CSV: official constructor positions will be blank")
+    return pd.DataFrame(columns=CONSTRUCTOR_STANDINGS_COLUMNS)
 
 # The scoring rules themselves live in scoring.py, where they can be tested
 # without booting the app -- see tests/test_points.py. Re-exported under the
@@ -803,6 +823,21 @@ async def driver_profile_page(request: Request, ref: str):
     return templates.TemplateResponse(
         request, 'driver_profile.html', {"request": request, "active_tab": "drivers", "driver_ref": ref}
     )
+
+@app.get('/constructors', response_class=HTMLResponse)
+async def constructors_page(request: Request):
+    """All-time constructor records, rescored under any points system."""
+    return templates.TemplateResponse(request, 'constructors.html', {"request": request, "active_tab": "constructors"})
+
+
+@app.get('/constructors/{ref}', response_class=HTMLResponse)
+async def constructor_profile_page(request: Request, ref: str):
+    """One constructor's history; the page fetches /api/constructor/{ref} itself."""
+    return templates.TemplateResponse(
+        request, 'constructor_profile.html',
+        {"request": request, "active_tab": "constructors", "constructor_ref": ref},
+    )
+
 
 @app.get("/api/seasons")
 async def get_seasons():
@@ -1864,6 +1899,7 @@ async def api_h2h_wikipedia(driver1: int, driver2: int, season: Optional[int] = 
 # import finds a half-initialised main and the app fails to start.
 from routers import (  # noqa: E402
     chat_router,
+    constructors_router,
     drivers_router,
     simulation_router,
     races_router,
@@ -1872,6 +1908,7 @@ app.include_router(chat_router)
 app.include_router(simulation_router)
 app.include_router(races_router)
 app.include_router(drivers_router)
+app.include_router(constructors_router)
 
 
 # Mount FastMCP Server (SSE transport for Cloud Run & remote AI assistants)
