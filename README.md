@@ -240,8 +240,8 @@ Seven CSVs are all the app needs: `results`, `races`, `drivers`, `seasons`,
 `constructors`, `driver_standings`, and `constructor_standings` (read only by
 the Constructors section). They are the seed data for `scripts/seed_mysql.py`
 and the fallback the loaders use whenever the database is unreachable.
-`lap_times.csv` (18 MB), `constructor_results.csv` and `circuits.csv` are
-optional; `adjusted_results.csv` is *output* from `adjusted_points.py`.
+`lap_times.csv` (18 MB), `constructor_results.csv`, `circuits.csv` and
+`qualifying.csv` are optional; `adjusted_results.csv` is *output* from `adjusted_points.py`.
 
 ```bash
 python scripts/fetch_data.py                     # what's present, what isn't
@@ -249,6 +249,7 @@ python scripts/fetch_data.py --check             # exit 1 if a required CSV is b
 python scripts/fetch_data.py --fetch-optional    # pull the bulk CSVs from Kaggle
 python scripts/fetch_data.py --regenerate-adjusted
 python scripts/import_jolpica.py                 # add 2025 to the current season from Jolpica
+python scripts/import_qualifying.py              # Q1/Q2/Q3 times, 1994 to now, from Jolpica
 ```
 
 Upstream for 1950–2024 is the [Kaggle mirror of the Ergast
@@ -261,6 +262,15 @@ numeric ids, and appends rows in the same format. Re-run it during a season to
 pick up new rounds — the requested seasons are rebuilt with their raceIds kept.
 It writes the CSVs only, so re-seed the database (`scripts/seed_mysql.py --force`,
 `scripts/seed_bigquery.py`) if the app reads from one.
+
+`scripts/import_qualifying.py` writes `qualifying.csv` in the Ergast layout
+(`qualifyId,raceId,driverId,constructorId,number,position,q1,q2,q3`, times as
+text such as `1:29.708`). Jolpica has qualifying from 1994; before 2006 there
+was a single session, stored as `q1`. It keys rows onto the ids already in
+`races.csv`, `drivers.csv` and `constructors.csv`, so import a new season with
+`import_jolpica.py` first; `scripts/refresh.py` runs both in that order. The
+position predictor uses it for its qualifying-pace features; without it those
+features are left empty and the model still trains.
 
 > **Note on repository size.** These files were untracked going forward with
 > `git rm --cached`; **they are still present in the git history**, so a full
@@ -619,10 +629,12 @@ python -m ml.race_rag          # race-notes index -> data/rag/index.joblib (afte
   car), and scores each finisher's real stops against the best plan. Shown on
   the race page as "Tyre strategy" and "Tyre wear".
 - **Position predictor** (`ml/position_model.py`). Predicts the finishing order
-  from pre-race facts only: grid, driver and team form, record at the circuit,
-  retirement rate. On the two held-out seasons it is off by 3.41 places against
-  3.44 for "finish where you started": the grid already says most of it. Shown
-  as "Expected vs actual".
+  from pre-race facts only: grid, qualifying pace (best lap as % behind pole and
+  behind the teammate, from `qualifying.csv`), driver and team form, record at
+  the circuit, retirement rate. On the two held-out seasons it is off by 3.37
+  places against 3.44 for "finish where you started"; without the qualifying
+  features it was 3.41. The grid already says most of it. Shown as "Expected vs
+  actual".
 - **Race-notes RAG** (`ml/race_rag.py`). One note per race and season written
   from the CSVs, retrieved with character n-gram TF-IDF (local, no embedding
   download) and answered by the configured LLM (Gemini, Vertex, OpenAI or

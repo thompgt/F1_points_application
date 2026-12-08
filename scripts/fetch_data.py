@@ -63,6 +63,7 @@ OPTIONAL = (
     "lap_times.csv",
     "constructor_results.csv",
     "circuits.csv",
+    "qualifying.csv",
 )
 
 
