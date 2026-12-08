@@ -80,17 +80,17 @@ export function renderDriverTower(container, standings) {
             <span class="delta ${move.cls}" aria-label="${move.label}">${move.text}</span>
             <span class="team-bar" style="background:${esc(row.team_color)}" aria-hidden="true"></span>
             <span class="driver"><span class="surname">${esc(row.surname)}</span><span class="forename">${esc(row.forename)}</span></span>
-            <span class="team-name">${esc(row.constructor_name || '')}</span>
+            <span class="team-name col-team">${esc(row.constructor_name || '')}</span>
             <span class="real num">${row.official_points === null ? '—' : pts(row.official_points)}</span>
             <span class="pts num">${pts(row.adjusted_points)}</span>
-            <span class="gap num">${i === 0 ? 'LEADER' : `−${pts(leader - row.adjusted_points)}`}</span>
+            <span class="gap num col-gap">${i === 0 ? 'LEADER' : `−${pts(leader - row.adjusted_points)}`}</span>
         </div>`;
     }).join('');
     container.className = 'tower';
     container.innerHTML = `
         <div class="tower-row head" role="presentation">
-            <span>POS</span><span>±</span><span></span><span>DRIVER</span><span>TEAM</span>
-            <span class="num">REAL</span><span class="num">NEW</span><span class="num">GAP</span>
+            <span>POS</span><span>±</span><span></span><span>DRIVER</span><span class="col-team">TEAM</span>
+            <span class="num">REAL</span><span class="num">NEW</span><span class="num col-gap">GAP</span>
         </div>${rows}`;
 }
 

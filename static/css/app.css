@@ -200,7 +200,8 @@ h3 { font-weight: 700; font-size: 18px; letter-spacing: .04em; }
 /* ---------- Timing tower ---------- */
 
 .tower-scroll { overflow-x: auto; }
-.tower { min-width: 560px; }
+.tower { min-width: 720px; }
+.tower.constructors { min-width: 420px; }
 .tower-row {
   display: grid;
   grid-template-columns: 40px 52px 4px minmax(0, 1fr) 120px 64px 72px 64px;
@@ -382,6 +383,10 @@ h3 { font-weight: 700; font-size: 18px; letter-spacing: .04em; }
 
 @media (max-width: 720px) {
   .wrap { padding: 0 16px; }
+  .tower, .tower.constructors { min-width: 0; }
+  .tower-row { grid-template-columns: 28px 40px 4px minmax(0, 1fr) 40px 48px; gap: 0 8px; padding: 0 12px; }
+  .tower .col-team, .tower .col-gap, .tower .forename { display: none; }
+  .surname { font-size: 17px; }
   .nav a { padding: 14px 10px 11px; font-size: 15px; }
   .verdict { padding: 20px; }
   .control-actions { margin-left: 0; }
