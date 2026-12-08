@@ -630,6 +630,32 @@ python -m ml.race_rag          # race-notes index -> data/rag/index.joblib (afte
   strategy, retirements, podiums or places gained go to it in the chat; with
   no LLM reachable the chat shows the matching notes.
 
+**Keeping it fresh** (`scripts/refresh.py`). One command does the whole loop
+after a race weekend: snapshot the CSVs to `data/backups/` (last 3 kept),
+import the season from Jolpica, run `fetch_data.py --check` (and restore the
+snapshot if it fails), ingest that season's tyre laps, then retrain whatever
+has new input data. Each artifact's inputs are fingerprinted, so unchanged data
+skips training.
+
+```bash
+.venv/Scripts/python scripts/refresh.py               # current season
+.venv/Scripts/python scripts/refresh.py --no-import   # retrain on what is already in data/
+.venv/Scripts/python scripts/refresh.py --force       # retrain everything, bypass the gate
+```
+
+Run it with the app's own environment: a model pickled by one scikit-learn
+version often cannot be loaded by another, so the script stops if the installed
+scikit-learn differs from the `requirements.txt` pin (`--any-sklearn` overrides).
+
+Every artifact is recorded in `data/models/manifest.json`: training time, git
+SHA, Python and scikit-learn versions, data fingerprint, and holdout error next
+to its baseline (`ml/registry.py`). A retrained model goes live only if it
+beats its baseline and is no more than 5% worse than the live model; otherwise
+it is saved as `<name>.candidate.joblib` for inspection. The app reloads a
+model or index when its file changes, so no restart is needed. The data never
+leaves this machine, so schedule this locally (e.g. Windows Task Scheduler,
+Mondays), not in GitHub Actions.
+
 ### Using the app
 
 1. Pick a season from the dropdown.
@@ -669,6 +695,9 @@ Race ML (local data and models; each returns `{"available": false, "reason": ...
 | `GET` | `/api/head-to-head` | Season head-to-head stats for two drivers |
 | `GET` | `/api/h2h-wikipedia` | Offline driver summaries for a head-to-head |
 | `GET` | `/api/race/{race_id}` | Race detail by race ID |
+| `GET` | `/api/export/standings.csv?season=&points=` | Recalculated standings as a CSV download (`points` optional, comma-separated) |
+| `GET` | `/api/export/race/{race_id}.csv` | Race classification as CSV |
+| `GET` | `/api/export/race/{race_id}/prediction.csv` | Predicted vs actual finishing order as CSV |
 | `GET` | `/api/driver-records?system=` | All-time leaderboards; `system` is `official` or a `/api/points-systems` key |
 | `GET` | `/api/driver/{ref}?system=` | Career profile: season rows, totals, teammates, rivals |
 | `GET` | `/api/driver/{ref}/season/{year}` | One driver's race log for a season, with the teammate's result |

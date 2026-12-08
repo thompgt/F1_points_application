@@ -5,6 +5,11 @@ import { classificationTable } from './races.js';
 
 const params = new URLSearchParams(window.location.search);
 const raceId = Number(params.get('race'));
+
+function showCsvLink(selector, href) {
+    const link = document.querySelector(selector);
+    if (link) { link.href = href; link.hidden = false; }
+}
 const season = params.get('season');
 
 function stat(label, value, sub) {
@@ -141,6 +146,7 @@ async function loadPrediction() {
             <td class="num"${cls}>${beat > 0 ? `+${beat}` : beat}</td>
         </tr>`;
     }).join('');
+    showCsvLink('#predictionCsv', `/api/export/race/${raceId}/prediction.csv`);
     $('#predictionTable').innerHTML = `<div class="table-scroll"><table class="data-table">
         <thead><tr><th class="num">Predicted</th><th>Driver</th><th class="num">Grid</th><th class="num">Actual</th><th class="num">Beat it by</th></tr></thead>
         <tbody>${rows}</tbody></table></div>`;
@@ -163,6 +169,7 @@ async function init() {
         const data = await resp.json();
         const results = data.results || [];
         $('#raceTitle').textContent = data.race_name || `Race ${raceId}`;
+        showCsvLink('#raceCsv', `/api/export/race/${raceId}.csv`);
         document.title = `${data.race_name || 'Race'} ${season || ''} — F1 Points Calculator`;
         $('#raceRound').textContent = data.round ? `Round ${data.round}` : 'Race';
         $('#raceDate').textContent = [season, data.date].filter(Boolean).join(' · ');

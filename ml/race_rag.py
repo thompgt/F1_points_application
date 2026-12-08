@@ -26,6 +26,7 @@ import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 
 from config import DATA_DIR, data_path
+from ml import registry
 
 INDEX_PATH = DATA_DIR / "rag" / "index.joblib"
 TOP_K = 4
@@ -171,14 +172,13 @@ def build_index(include_strategy: bool = True) -> Retriever:
     return retriever
 
 
+# Set directly (tests) to bypass the file; otherwise the index on disk, reloaded after a rebuild.
 _loaded: Optional[Retriever] = None
+_index = registry.Artifact(lambda: INDEX_PATH, joblib.load)
 
 
 def load() -> Optional[Retriever]:
-    global _loaded
-    if _loaded is None and INDEX_PATH.is_file():
-        _loaded = joblib.load(INDEX_PATH)
-    return _loaded
+    return _loaded if _loaded is not None else _index.get()
 
 
 def build_prompt(question: str, hits: list[tuple[float, dict]]) -> str:

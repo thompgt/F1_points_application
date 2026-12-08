@@ -177,6 +177,12 @@ async function calculate() {
         if (ticket !== state.request) return;
         state.data = data;
         render(season, system, calendar);
+        const csv = $('#standingsCsv');
+        if (csv) {
+            const points = system.array ? `&points=${system.array.join(',')}` : '';
+            csv.href = `/api/export/standings.csv?season=${encodeURIComponent(season)}${points}`;
+            csv.hidden = false;
+        }
     } catch (err) {
         if (ticket === state.request) toast(`Couldn’t rescore ${season}: ${err.message}`, 'danger');
     } finally {
