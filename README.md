@@ -630,6 +630,28 @@ python -m ml.race_rag          # race-notes index -> data/rag/index.joblib (afte
   strategy, retirements, podiums or places gained go to it in the chat; with
   no LLM reachable the chat shows the matching notes.
 
+**Keeping it fresh** (`scripts/refresh.py`). One command does the whole loop
+after a race weekend: snapshot the CSVs to `data/backups/` (last 3 kept),
+import the season from Jolpica, run `fetch_data.py --check` (and restore the
+snapshot if it fails), ingest that season's tyre laps, then retrain whatever
+has new input data. Each artifact's inputs are fingerprinted, so unchanged data
+skips training.
+
+```bash
+python scripts/refresh.py               # current season
+python scripts/refresh.py --no-import   # retrain on what is already in data/
+python scripts/refresh.py --force       # retrain everything, bypass the gate
+```
+
+Every artifact is recorded in `data/models/manifest.json`: training time, git
+SHA, Python and scikit-learn versions, data fingerprint, and holdout error next
+to its baseline (`ml/registry.py`). A retrained model goes live only if it
+beats its baseline and is no more than 5% worse than the live model; otherwise
+it is saved as `<name>.candidate.joblib` for inspection. The app reloads a
+model or index when its file changes, so no restart is needed. The data never
+leaves this machine, so schedule this locally (e.g. Windows Task Scheduler,
+Mondays), not in GitHub Actions.
+
 ### Using the app
 
 1. Pick a season from the dropdown.

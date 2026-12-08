@@ -1,0 +1,172 @@
+"""Refresh the data and every ML artifact in one go.
+
+    python scripts/refresh.py                  # import the current season, check, ingest laps, retrain
+    python scripts/refresh.py --season 2025    # a specific season
+    python scripts/refresh.py --no-import      # retrain on the data already in data/
+    python scripts/refresh.py --fastf1         # tyre laps from FastF1 (needs F1_USERNAME/F1_PASSWORD)
+    python scripts/refresh.py --force          # retrain even if the data has not changed; skip the gate
+
+Steps, in order:
+
+1. Snapshot the CSVs, import the season from Jolpica (scripts/import_jolpica.py).
+2. Validate with ``scripts/fetch_data.py --check``; on failure restore the
+   snapshot and stop.
+3. Ingest that season's lap-by-lap tyre data (scripts/ingest_fastf1.py).
+4. For each artifact (tyre model, position model, RAG index): skip it if its
+   input fingerprint matches the manifest, otherwise retrain. A model goes live
+   only through the promotion gate in ml/registry.py.
+
+The running app picks the new artifacts up on its next request. Run it after
+race weekends, e.g. from Windows Task Scheduler on Monday mornings. The data
+never leaves this machine, so this cannot run in GitHub Actions.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+from datetime import date, datetime
+from pathlib import Path
+
+import joblib
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from config import DATA_DIR  # noqa: E402
+from ml import registry  # noqa: E402
+
+BACKUP_DIR = DATA_DIR / "backups"
+KEEP_BACKUPS = 3
+
+POSITION_INPUTS = ["results.csv", "races.csv"]
+TYRE_INPUTS = ["tyre.db"]
+RAG_INPUTS = ["results.csv", "races.csv", "drivers.csv", "constructors.csv", "circuits.csv",
+              "driver_standings.csv", "tyre.db"]
+
+
+def _run(script: str, *args: str) -> int:
+    print(f"\n$ python scripts/{script} {' '.join(args)}", flush=True)
+    return subprocess.run([sys.executable, str(ROOT / "scripts" / script), *args], cwd=ROOT).returncode
+
+
+def _inputs(names: list[str]) -> list[Path]:
+    return [DATA_DIR / n for n in names]
+
+
+# --- data ---------------------------------------------------------------------
+
+def snapshot() -> Path:
+    target = BACKUP_DIR / datetime.now().strftime("%Y%m%d-%H%M%S")
+    target.mkdir(parents=True)
+    for csv in DATA_DIR.glob("*.csv"):
+        shutil.copy2(csv, target / csv.name)
+    for old in sorted(p for p in BACKUP_DIR.iterdir() if p.is_dir())[:-KEEP_BACKUPS]:
+        shutil.rmtree(old)
+    return target
+
+
+def restore(backup: Path) -> None:
+    for csv in backup.glob("*.csv"):
+        shutil.copy2(csv, DATA_DIR / csv.name)
+
+
+def import_season(season: int) -> bool:
+    backup = snapshot()
+    print(f"Snapshot of the CSVs: {backup}")
+    code = _run("import_jolpica.py", str(season))
+    if code not in (0, 1):  # 1 = nothing new to import
+        print("Import failed: restoring the snapshot.")
+        restore(backup)
+        return False
+    if _run("fetch_data.py", "--check") != 0:
+        print("Data check failed after the import: restoring the snapshot.")
+        restore(backup)
+        return False
+    return True
+
+
+# --- artifacts ------------------------------------------------------------------
+
+def _promote(name: str, model, metrics: dict, metric: str, baseline: str,
+             model_path: Path, metrics_path: Path, fp: str, force: bool) -> str:
+    live = json.loads(metrics_path.read_text()) if metrics_path.is_file() else None
+    ok, why = registry.gate(metrics, live, metric, baseline)
+    if ok or force:
+        model_path.parent.mkdir(parents=True, exist_ok=True)
+        metrics_path.write_text(json.dumps(metrics, indent=2))
+        joblib.dump(model, model_path)  # last: its mtime is what the app watches
+        registry.write_entry(name, registry.make_entry(fp, metrics, metric, baseline))
+        return f"promoted ({why}{', forced' if force and not ok else ''})"
+    joblib.dump(model, model_path.with_suffix(".candidate.joblib"))
+    metrics_path.with_suffix(".candidate.json").write_text(json.dumps(metrics, indent=2))
+    return f"kept the live model: {why}"
+
+
+def refresh_tyre_model(force: bool) -> str:
+    from ml import degradation
+    fp = registry.fingerprint(_inputs(TYRE_INPUTS))
+    if not force and registry.is_current("degradation", fp):
+        return "unchanged data, skipped"
+    try:
+        res = degradation.train()
+    except RuntimeError as exc:
+        return f"not trained: {exc}"
+    return _promote("degradation", res.model, res.metrics, "mae_s", "naive_median_mae_s",
+                    degradation.MODEL_PATH, degradation.METRICS_PATH, fp, force)
+
+
+def refresh_position_model(force: bool) -> str:
+    from ml import position_model
+    fp = registry.fingerprint(_inputs(POSITION_INPUTS))
+    if not force and registry.is_current("position", fp):
+        return "unchanged data, skipped"
+    model, metrics = position_model.train()
+    return _promote("position", model, metrics, "mae_positions", "grid_baseline_mae_positions",
+                    position_model.MODEL_PATH, position_model.METRICS_PATH, fp, force)
+
+
+def refresh_rag(force: bool) -> str:
+    from ml import race_rag
+    fp = registry.fingerprint(_inputs(RAG_INPUTS))
+    if not force and registry.is_current("race_rag", fp):
+        return "unchanged data, skipped"
+    retriever = race_rag.build_index()
+    registry.write_entry("race_rag", registry.make_entry(fp))
+    return f"rebuilt ({len(retriever.docs)} documents)"
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--season", type=int, default=date.today().year)
+    parser.add_argument("--no-import", action="store_true", help="skip the Jolpica import and data check")
+    parser.add_argument("--no-tyres", action="store_true", help="skip the lap-by-lap tyre ingest")
+    parser.add_argument("--fastf1", action="store_true", help="ingest tyre laps from FastF1 instead of Ergast")
+    parser.add_argument("--force", action="store_true", help="retrain everything and bypass the promotion gate")
+    args = parser.parse_args(argv)
+
+    if not args.no_import and not import_season(args.season):
+        return 1
+    if not args.no_tyres:
+        source = ["--source", "fastf1"] if args.fastf1 else []
+        if _run("ingest_fastf1.py", "--years", str(args.season), *source) != 0:
+            print("Some races failed to ingest; training on what was stored.")
+
+    print()
+    failed = False
+    for name, step in (("tyre model", refresh_tyre_model), ("position model", refresh_position_model),
+                       ("race notes index", refresh_rag)):
+        try:
+            print(f"{name:<18} {step(args.force)}", flush=True)
+        except Exception as exc:  # one artifact failing should not stop the others
+            failed = True
+            print(f"{name:<18} FAILED: {exc}", flush=True)
+    print(f"\nManifest: {registry.MANIFEST_PATH}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
