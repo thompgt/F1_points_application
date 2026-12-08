@@ -478,3 +478,40 @@ h3 { font-weight: 700; font-size: 18px; letter-spacing: .04em; }
 .team-card .team-dot { grid-row: 1 / 3; height: 100%; min-height: 30px; }
 .team-card-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .team-card-meta { font: 500 11px var(--f-mono); color: var(--muted); }
+
+/* ---------- Constructors: profile ---------- */
+
+.team-verdict { border-top: 4px solid var(--team, var(--accent)); }
+
+.pos-badge {
+  display: inline-block; min-width: 40px; padding: 3px 6px; border-radius: 3px; text-align: center;
+  font: 700 13px/1.2 var(--f-mono); background: var(--raised); color: var(--text);
+}
+.pos-badge.pos-1 { background: #F2C200; color: #111; }
+.pos-badge.pos-2 { background: #C9CDD3; color: #111; }
+.pos-badge.pos-3 { background: #B87333; color: #111; }
+.pos-badge.pos-out { background: transparent; color: var(--loss); border: 1px solid var(--loss); }
+.pos-badge.pos-none { background: transparent; color: var(--muted); }
+
+.team-season-table td.lineup { min-width: 150px; }
+.lineup-driver { display: inline-flex; align-items: baseline; gap: 6px; }
+.lineup-driver a { color: var(--white); font-weight: 600; text-decoration: none; }
+.lineup-driver a:hover { text-decoration: underline; }
+.driver-pos { font: 600 11px var(--f-mono); color: var(--muted); }
+.driver-pos.champ { color: #F2C200; }
+.lineup-more {
+  margin-left: 8px; padding: 1px 5px; border-radius: 2px; background: var(--raised);
+  font: 600 11px var(--f-mono); color: var(--muted); cursor: help;
+}
+
+.team-season-table td.haul { min-width: 56px; }
+.haul > span:first-child { display: block; }
+.haul-bar { display: block; width: 48px; margin-left: auto; height: 3px; margin-top: 3px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.haul-bar > span { display: block; height: 100%; background: var(--accent); }
+.haul.led .haul-bar > span { background: #F2C200; }
+
+.log-car { white-space: nowrap; }
+.title-year {
+  display: inline-block; padding: 1px 6px; border-radius: 2px; background: #241F10; color: #F2C200;
+  font: 700 12px var(--f-mono);
+}
