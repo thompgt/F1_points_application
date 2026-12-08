@@ -45,3 +45,20 @@ def race_strategy(race_id: int, data: Tuple[pd.DataFrame, ...] = Depends(get_f1_
     result["drivers"] = [{**d, "name": names.get(d["driverId"], d["code"])} for d in result["drivers"]]
     result["best_strategist"] = result["drivers"][0] if result["drivers"] else None
     return {"available": True, **result}
+
+
+@router.get("/api/race/{race_id}/prediction")
+def race_prediction(race_id: int, data: Tuple[pd.DataFrame, ...] = Depends(get_f1_data)):
+    """Predicted finishing order from pre-race information, against the real result."""
+    from ml import position_model
+
+    try:
+        result = position_model.predict_race(race_id)
+    except Exception:
+        logger.exception("Position prediction failed", extra={"raceId": race_id})
+        return _unavailable("The finishing-order prediction failed for this race.")
+    if result is None:
+        return _unavailable("No prediction for this race (train with python -m ml.position_model; 1990 onwards).")
+    names = _names(data[2])
+    drivers = [{**d, "name": names.get(d["driverId"], str(d["driverId"]))} for d in result["drivers"]]
+    return {"available": True, **result, "drivers": drivers}

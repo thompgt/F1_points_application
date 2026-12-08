@@ -119,6 +119,38 @@ async function loadStrategy() {
     ].filter(Boolean).join(' ');
 }
 
+async function loadPrediction() {
+    let data;
+    try {
+        data = await (await fetch(`/api/race/${raceId}/prediction`)).json();
+    } catch (err) {
+        data = { available: false, reason: err.message };
+    }
+    if (!data.available) {
+        $('#predictionTable').innerHTML = `<p class="empty">${esc(data.reason || 'No prediction for this race.')}</p>`;
+        return;
+    }
+    const rows = data.drivers.map((d) => {
+        const beat = d.beat_prediction_by;
+        const cls = beat > 0 ? ' class="ahead"' : '';
+        return `<tr>
+            <td class="num">P${d.predicted}</td>
+            <td class="who">${esc(d.name)}</td>
+            <td class="num">P${d.grid}</td>
+            <td class="num">${d.finished ? `P${d.actual}` : `P${d.actual} <span class="status out">DNF</span>`}</td>
+            <td class="num"${cls}>${beat > 0 ? `+${beat}` : beat}</td>
+        </tr>`;
+    }).join('');
+    $('#predictionTable').innerHTML = `<div class="table-scroll"><table class="data-table">
+        <thead><tr><th class="num">Predicted</th><th>Driver</th><th class="num">Grid</th><th class="num">Actual</th><th class="num">Beat it by</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>`;
+    const m = data.model;
+    if (m) {
+        $('#predictionNote').textContent = `On unseen ${m.holdout_years.join('–')} races the model is off by ${m.mae_positions.toFixed(2)} places on average `
+            + `(predicting "finish where you started" is off by ${m.grid_baseline_mae_positions.toFixed(2)}).`;
+    }
+}
+
 async function init() {
     $('#backLink').href = `/?season=${encodeURIComponent(season || '')}&tab=races`;
     if (!raceId) {
@@ -148,6 +180,7 @@ async function init() {
             $('#raceStats').hidden = false;
         }
         loadStrategy();
+        loadPrediction();
     } catch (err) {
         $('#raceTitle').textContent = 'Couldn’t load this race';
         $('#raceResults').innerHTML = `<p class="empty">${esc(err.message)}</p>`;
