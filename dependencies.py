@@ -26,6 +26,12 @@ def get_f1_data() -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFram
     return main.load_data()
 
 
+def get_constructor_standings() -> pd.DataFrame:
+    """Provide the cached constructors' standings (after every round)."""
+    import main
+    return main.load_constructor_standings()
+
+
 def get_cloud_llm_service() -> CloudLLMService:
     """Provide the active Cloud / Local LLM analytics service."""
     return cloud_llm.get_cloud_llm()
