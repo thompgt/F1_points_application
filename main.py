@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.requests import Request
@@ -129,8 +130,8 @@ Instrumentator(
     excluded_handlers=["/metrics"],  # don't let the scrape inflate its own numbers
 ).instrument(app).expose(app, include_in_schema=False)
 
-# Mount static files and templates
-#app.mount("/static", StaticFiles(directory="static"), name="static")
+# Static assets (CSS, JS) and server-rendered page templates
+app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
 DEFAULT_POINTS = scoring.DEFAULT_POINTS
 
@@ -841,6 +842,7 @@ def _race_winners(season_rows: pd.DataFrame) -> list:
     return [
         {
             "round": int(row[order_col]) if order_col == 'round' else None,
+            "raceId": int(row['raceId']),
             "race_name": row['name'],
             "forename": row['forename'],
             "surname": row['surname'],

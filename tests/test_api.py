@@ -468,6 +468,7 @@ def test_standings_carry_the_real_result_alongside_the_recalculated_one():
     assert len(winners) == 16
     assert [w['round'] for w in winners] == list(range(1, 17))
     assert winners[11]['surname'] == 'Berger'  # Monza
+    assert all(isinstance(w['raceId'], int) for w in winners)
 
 
 def test_chart_lines_are_coloured_by_team_with_teammates_dashed():
@@ -482,3 +483,9 @@ def test_chart_lines_are_coloured_by_team_with_teammates_dashed():
 
     assert lines['A. Prost'] == {'dash': 'solid', 'color': team_color('McLaren')}
     assert lines['A. Senna'] == {'dash': 'dash', 'color': team_color('McLaren')}
+
+
+def test_static_assets_are_served():
+    resp = client.get('/static/css/app.css')
+    assert resp.status_code == 200
+    assert 'text/css' in resp.headers['content-type']

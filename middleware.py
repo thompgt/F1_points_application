@@ -416,9 +416,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
             "script-src 'self' 'unsafe-inline' 'unsafe-eval' cdn.jsdelivr.net cdn.plot.ly cdnjs.cloudflare.com; "
-            "style-src 'self' 'unsafe-inline' cdn.jsdelivr.net cdnjs.cloudflare.com; "
+            "style-src 'self' 'unsafe-inline' cdn.jsdelivr.net cdnjs.cloudflare.com fonts.googleapis.com; "
             "img-src 'self' data: blob:; "
-            "font-src 'self' cdnjs.cloudflare.com; "
+            "font-src 'self' cdnjs.cloudflare.com fonts.gstatic.com; "
             "connect-src 'self';"
         )
         
