@@ -56,5 +56,6 @@ def test_race_export_has_one_row_per_classified_driver():
     assert rows and rows[0]["positionOrder"] == "1"
 
 
+@pytest.mark.needs_data
 def test_race_export_unknown_race_is_404():
     assert client.get("/api/export/race/99999999.csv").status_code == 404
