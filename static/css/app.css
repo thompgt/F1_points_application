@@ -24,8 +24,9 @@
   --same: #6B7280;
   --kerb-white: #F5F5F5;
 
-  --f-display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
-  --f-body: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --f-display: 'Saira Condensed', 'Arial Narrow', sans-serif;
+  --f-brand: 'Racing Sans One', 'Saira Condensed', sans-serif;
+  --f-body: 'Titillium Web', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --f-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
 
   --radius: 6px;
@@ -40,7 +41,14 @@ html { color-scheme: dark; }
 body {
   margin: 0;
   min-height: 100vh;
-  background: var(--bg);
+  /* Checkered flag: a dark veil over black-and-white squares, so the flag reads
+     in the gutters without fighting the opaque panels on top of it. */
+  background-color: #000;
+  background-image:
+    linear-gradient(rgba(0, 0, 0, .78), rgba(0, 0, 0, .9)),
+    conic-gradient(#000 0 25%, #fff 0 50%, #000 0 75%, #fff 0);
+  background-size: 100% 100%, 48px 48px;
+  background-attachment: fixed;
   color: var(--text);
   font: 400 14px/1.5 var(--f-body);
 }
@@ -68,8 +76,8 @@ a:hover { color: var(--white); }
 
 .brand {
   display: flex; align-items: center; gap: 10px; text-decoration: none;
-  font: 800 22px/1 var(--f-display); letter-spacing: .04em; text-transform: uppercase;
-  color: var(--white);
+  font: 400 24px/1 var(--f-brand); letter-spacing: .02em; text-transform: uppercase;
+  font-style: italic; color: var(--white);
 }
 .brand em { font-style: normal; color: var(--accent); }
 
@@ -155,7 +163,7 @@ main.wrap { padding-top: 28px; padding-bottom: 64px; display: flex; flex-directi
   padding: 16px 20px; border-bottom: 1px solid var(--line);
 }
 .panel-body > .panel-head { padding: 0; border: 0; }
-h1, h2, h3 { font-family: var(--f-display); text-transform: uppercase; color: var(--white); margin: 0; }
+h1, h2, h3 { font-family: var(--f-display); font-style: italic; text-transform: uppercase; color: var(--white); margin: 0; }
 h2 { font-weight: 700; font-size: 22px; letter-spacing: .04em; }
 h3 { font-weight: 700; font-size: 18px; letter-spacing: .04em; }
 .note { margin: 0; font-size: 13px; color: var(--text-2); }
@@ -178,7 +186,7 @@ h3 { font-weight: 700; font-size: 18px; letter-spacing: .04em; }
   padding: 24px 28px;
 }
 .verdict-copy { flex: 1 1 520px; display: flex; flex-direction: column; gap: 10px; }
-.verdict h1 { font-weight: 800; font-size: clamp(34px, 4.5vw, 52px); line-height: 1; }
+.verdict h1 { font-weight: 900; font-size: clamp(34px, 4.5vw, 52px); line-height: 1; }
 .verdict p { margin: 0; max-width: 640px; color: var(--text-2); font-size: 15px; }
 .tag-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tag {
