@@ -34,18 +34,11 @@ Thumbs.db
 cache.db
 database.db
 
-# Bulk datasets nothing in the app reads. Fetch with:
-#   python scripts/fetch_data.py --fetch-optional
-# The CSVs the app actually reads -- results, races, drivers, seasons,
-# constructors, driver_standings, constructor_standings -- stay tracked on
-# purpose: they are what makes a fresh clone runnable and what CI tests against.
-lap_times.csv
-constructor_results.csv
-circuits.csv
-
-# Derived, not data: adjusted_points.py writes this. Rebuild with
-#   python scripts/fetch_data.py --regenerate-adjusted
-adjusted_results.csv
+# Datasets are not kept in git. They live in data/ (DATA_DIR): the seed CSVs,
+# lap_times.csv, tyre.db, the FastF1 cache and trained models.
+# Fill it on a fresh clone with:  python scripts/fetch_data.py --fetch
+data/
+*.csv
 
 # Logs
 *.log

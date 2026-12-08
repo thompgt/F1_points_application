@@ -20,6 +20,7 @@ def test_get_db_session_yields_session():
         next(gen)
 
 
+@pytest.mark.needs_data
 def test_get_f1_data_returns_datasets():
     """Verify get_f1_data returns 6 cached DataFrames."""
     data = get_f1_data()

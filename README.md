@@ -201,12 +201,14 @@ F1_points_application/
 ├── mcp_server.py                # FastMCP server: tools, resources, prompts for AI assistants
 ├── season_simulator.py          # Wikipedia RAG + Ollama + scraping + PDF report
 ├── adjusted_points.py           # Standalone CLI: re-score a season, write adjusted_results.csv
+├── ml/                          # Race ML: tyre store, wear model, strategy, position predictor, race-notes RAG
 ├── ruff.toml                    # Lint config (F + E)
 ├── .github/workflows/ci.yml          # Lint + tests on every PR and push to main
 ├── .github/workflows/maintenance.yml # Scheduled weekly dependency audit
 ├── scripts/
 │   ├── fetch_data.py            # Verify / fetch / regenerate the datasets
 │   ├── import_jolpica.py        # Append 2025+ seasons from the Jolpica (Ergast) API
+│   ├── ingest_fastf1.py         # Lap-by-lap tyre stints into data/tyre.db (free source or FastF1)
 │   ├── build_driver_stats.py    # Build / refresh the Drivers stats cache
 │   ├── seed_mysql.py            # CSV -> MySQL seeder (idempotent)
 │   ├── seed_bigquery.py         # CSV -> Google Cloud BigQuery ETL seeder (clustered)
@@ -221,21 +223,25 @@ F1_points_application/
 ├── .env.example                 # All configuration, documented
 ├── requirements.in              # Direct deps with intended ranges
 ├── requirements.txt             # Fully pinned lock (pip-compile output)
-└── *.csv                        # Seed datasets (results, races, drivers, ...)
+└── data/                        # Every dataset (CSVs, tyre.db); not in git -- fetch_data.py --fetch
 ```
 
 ### Datasets
 
-Seven CSVs are tracked in git and are all the app needs: `results`, `races`,
-`drivers`, `seasons`, `constructors`, `driver_standings`, and
-`constructor_standings` (read only by the Constructors section). They are the
-seed data for `scripts/seed_mysql.py` and the fallback the loaders use whenever
-the database is unreachable, so a fresh clone runs without any download step.
+**No dataset is kept in git, and none is published anywhere.** Every CSV lives
+in `data/` (`DATA_DIR`) on your own machine, and `data/` and `*.csv` are in
+`.gitignore`. On a new machine, rebuild it from the public upstream sources:
 
-Three more used to be tracked and no longer are, because nothing in the codebase
-reads them — `lap_times.csv` (18 MB), `constructor_results.csv`, `circuits.csv` —
-along with `adjusted_results.csv`,
-which is *output* from `adjusted_points.py` rather than input, and `database.db`.
+```bash
+python scripts/fetch_data.py --fetch     # Kaggle snapshot + Jolpica seasons into data/
+```
+
+Seven CSVs are all the app needs: `results`, `races`, `drivers`, `seasons`,
+`constructors`, `driver_standings`, and `constructor_standings` (read only by
+the Constructors section). They are the seed data for `scripts/seed_mysql.py`
+and the fallback the loaders use whenever the database is unreachable.
+`lap_times.csv` (18 MB), `constructor_results.csv` and `circuits.csv` are
+optional; `adjusted_results.csv` is *output* from `adjusted_points.py`.
 
 ```bash
 python scripts/fetch_data.py                     # what's present, what isn't
@@ -569,7 +575,7 @@ To use a different port, run the `uvicorn` command with `--port 8001` (the
 ### 5. Run the tests
 
 ```bash
-python scripts/fetch_data.py --check   # confirm the seed CSVs are intact
+python scripts/fetch_data.py --check   # confirm the CSVs in data/ are intact
 ruff check .                           # config in ruff.toml
 pytest                                 # ~2 min; scores whole eras of results.csv
 ```
@@ -579,6 +585,50 @@ falls back to the seed CSVs when the database is unreachable, and that fallback
 is the path a fresh clone actually takes, so testing against it is testing what
 people run. You can also import `main` directly with no `.env` and no database
 to verify that the application boots cleanly.
+
+Tests that read the datasets are marked `@pytest.mark.needs_data`. The data is
+local-only, so when `data/` is empty (as in CI) those tests are skipped and the
+rest still run; `pytest -rs` lists what was skipped. Locally, with `data/`
+filled, every test runs.
+
+### 6. (Optional) Race ML: tyre strategy, predictions, race-notes chat
+
+Everything here runs locally from `data/` and writes into `data/` (never git).
+
+```bash
+python scripts/ingest_fastf1.py --years 2018 2019 2020 2021 2022 2023 2024
+python -m ml.degradation       # tyre wear model  -> data/models/degradation.*
+python -m ml.position_model    # finishing order  -> data/models/position.*
+python -m ml.race_rag          # race-notes index -> data/rag/index.joblib (after the two above)
+```
+
+- **Tyre store** (`ml/tyre_store.py`). The free source rebuilds stints, tyre age
+  and pit loss from `lap_times.csv` plus pit-stop laps from the public Jolpica
+  API. It has no compound. `--source fastf1` adds compounds and weather but
+  needs an F1 TV account (`F1_USERNAME` / `F1_PASSWORD`); since 2026 FastF1's
+  timing data is behind that login.
+- **Wear model** (`ml/features.py`, `ml/degradation.py`). Clean laps only (no
+  lap 1, in/out laps, safety-car laps or outliers). The target is wear within a
+  stint: fuel-corrected lap time (0.05 s per lap of fuel) minus the stint's
+  first clean laps. Gradient boosting and a linear model are both scored on the
+  latest season, unseen in training, and the better one is saved. On the free
+  data the linear model wins (about 0.91 s/lap against 0.95 s): without
+  compounds, a wear rate per circuit does not carry over from year to year.
+- **Strategy optimiser** (`ml/strategy.py`). Costs every 1-, 2- and 3-stop plan
+  with the wear curve and the race's pit loss (halved for a stop under safety
+  car), and scores each finisher's real stops against the best plan. Shown on
+  the race page as "Tyre strategy" and "Tyre wear".
+- **Position predictor** (`ml/position_model.py`). Predicts the finishing order
+  from pre-race facts only: grid, driver and team form, record at the circuit,
+  retirement rate. On the two held-out seasons it is off by 3.41 places against
+  3.44 for "finish where you started": the grid already says most of it. Shown
+  as "Expected vs actual".
+- **Race-notes RAG** (`ml/race_rag.py`). One note per race and season written
+  from the CSVs, retrieved with character n-gram TF-IDF (local, no embedding
+  download) and answered by the configured LLM (Gemini, Vertex, OpenAI or
+  Ollama, see `cloud_llm.py`). Questions about pole, fastest lap, tyres,
+  strategy, retirements, podiums or places gained go to it in the chat; with
+  no LLM reachable the chat shows the matching notes.
 
 ### Using the app
 
@@ -594,6 +644,12 @@ to verify that the application boots cleanly.
    history with line-ups.
 
 ### API endpoints
+
+Race ML (local data and models; each returns `{"available": false, "reason": ...}` when they are missing):
+
+- `GET /api/race/{race_id}/strategy`: optimal pit plan, alternatives, each finisher's time lost to strategy, wear curve.
+- `GET /api/race/{race_id}/prediction`: predicted vs actual finishing order.
+
 
 | Method | Path | Description |
 |---|---|---|
@@ -708,7 +764,7 @@ python scripts/seed_bigquery.py --force
 When `BIGQUERY_DATASET` is set in the environment, `load_data()` queries BigQuery directly. If BigQuery is unconfigured or unreachable, it falls back gracefully:
 1. **Google Cloud BigQuery** (if `BIGQUERY_DATASET` is configured)
 2. **Relational Database** (MySQL or PostgreSQL via `DATABASE_URL`)
-3. **Seed CSV files** (local files in repository)
+3. **Seed CSV files** (local files in `data/`, never in git)
 
 #### Google Cloud Storage (GCS) Integration
 
@@ -766,7 +822,7 @@ to `.env` and adjust.
 | `MYSQL_ROOT_PASSWORD` | *(no default)* | MySQL root password inside the container |
 | `MYSQL_PORT` | `3306` | Host port the MySQL container publishes |
 | `MYSQL_BIND_HOST` | `127.0.0.1` | Interface the MySQL port is published on |
-| `DATA_DIR` | repo root | Directory the seeder reads the CSVs from |
+| `DATA_DIR` | `data` | Directory holding every dataset (seed CSVs, lap times, tyre.db); relative paths are from the repo root |
 | `REDIS_URL` | `redis://localhost:6379/0` | Optional Redis cache for head-to-head responses |
 | `H2H_CACHE_TTL_SECONDS` | `3600` | Age at which a cached head-to-head answer is refused, in both Redis and SQL |
 | `ENABLE_RATE_LIMITING` | `true` | Toggle the in-memory rate limiter |

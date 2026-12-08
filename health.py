@@ -10,6 +10,7 @@ from fastapi import APIRouter, Response
 from pydantic import BaseModel
 from sqlalchemy import text
 
+from config import data_path
 from db import SessionLocal, engine
 from metrics import register_health_collector
 
@@ -149,7 +150,7 @@ def check_data_files() -> dict:
     accessible_files = []
     
     for filename in required_files:
-        if os.path.isfile(filename):
+        if os.path.isfile(data_path(filename)):
             accessible_files.append(filename)
         else:
             missing_files.append(filename)

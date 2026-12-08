@@ -25,6 +25,28 @@
         <div id="gainsChart" class="chart"></div>
     </div></section>
 </div>
+
+<div class="split" id="strategySection">
+    <section class="panel main-col"><div class="panel-body">
+        <h2>Tyre strategy</h2>
+        <p class="fine">Model-optimal pit plan for this race, and the time each finisher's actual stops cost against it.</p>
+        <div id="strategySummary"></div>
+        <div id="strategyTable"></div>
+    </div></section>
+    <section class="panel side-col"><div class="panel-body">
+        <h2>Tyre wear</h2>
+        <p class="fine">Predicted time lost per lap as the tyres age, against the first laps of a stint, in clean air with fuel corrected out.</p>
+        <div id="wearChart" class="chart"></div>
+        <p class="fine" id="modelNote"></p>
+    </div></section>
+</div>
+
+<section class="panel" id="predictionSection"><div class="panel-body">
+    <h2>Expected vs actual</h2>
+    <p class="fine">Finishing order predicted from what was known before the start: grid slot, driver and team form, record at this circuit, recent retirements. A positive number means the driver beat the prediction.</p>
+    <div id="predictionTable"></div>
+    <p class="fine" id="predictionNote"></p>
+</div></section>
 {% endblock %}
 
 {% block scripts %}

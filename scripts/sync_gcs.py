@@ -25,6 +25,7 @@ load_dotenv(REPO_ROOT / ".env")
 sys.path.insert(0, str(REPO_ROOT))
 
 import gcs_storage  # noqa: E402
+from config import DATA_DIR  # noqa: E402
 
 
 def check_bucket_access(bucket_name: str, project_id: str | None = None) -> bool:
@@ -114,12 +115,12 @@ def main():
 
     if args.upload_datasets:
         if args.dry_run:
-            csvs = list(REPO_ROOT.glob("*.csv"))
+            csvs = list(DATA_DIR.glob("*.csv"))
             print(f"[DRY-RUN] Would upload {len(csvs)} CSV files to gs://{bucket}/datasets/:")
             for c in csvs:
                 print(f"  - {c.name} ({round(c.stat().st_size/1024, 1)} KB)")
         else:
-            uploaded = gcs_storage.sync_datasets_to_gcs(REPO_ROOT)
+            uploaded = gcs_storage.sync_datasets_to_gcs(DATA_DIR)
             print(f"Dataset sync finished: {len(uploaded)} file(s) uploaded.")
 
 

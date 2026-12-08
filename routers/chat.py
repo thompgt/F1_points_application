@@ -13,6 +13,30 @@ from dependencies import get_cloud_llm_service
 from middleware import get_logger
 
 logger = get_logger("chat")
+
+RACE_NOTE_KEYWORDS = (
+    "pole", "fastest lap", "tyre", "tire", "strategy", "pit stop", "pitstop", "stops",
+    "did not finish", "dnf", "retire", "podium", "climb", "places gained", "gained the most",
+)
+
+
+def _answer_from_notes(msg: str, llm) -> dict | None:
+    """RAG answer from the race notes, or None without an index."""
+    try:
+        from ml import race_rag
+        use_llm = os.getenv("ENABLE_CHAT_LLM", "true").lower() in ("true", "1")
+        return race_rag.answer(msg, llm if use_llm else None)
+    except Exception:
+        logger.exception("Race-notes retrieval failed")
+        return None
+
+
+def _race_notes_available() -> bool:
+    try:
+        from ml import race_rag
+        return race_rag.load() is not None
+    except Exception:
+        return False
 router = APIRouter(tags=["AI Chat & LLM"])
 
 
@@ -53,8 +77,24 @@ async def chat_assistant_endpoint(
     ]
     detected_race = next((r for r in known_races if r in msg_lower), None)
 
+    # Details the calculation tools below do not return. These go to the race
+    # notes (RAG) even when the message also names a year, race or driver.
+    notes_only = any(k in msg_lower for k in RACE_NOTE_KEYWORDS)
+
+    # 0. Intent: a race detail only the race notes have
+    rag = None
+    if notes_only and _race_notes_available():
+        rag = _answer_from_notes(msg, llm)
+        if rag is not None:
+            tool_called = "race_notes_rag"
+            tool_args = {"query": msg}
+            structured_data = {"sources": rag["sources"], "llm": rag["llm"]}
+            reply = rag["reply"]
+
     # 1. Intent: Head-to-Head Comparison
-    if len(detected_drivers) >= 2 or (("head to head" in msg_lower or "compare" in msg_lower or " vs " in msg_lower) and len(detected_drivers) >= 1):
+    if rag is not None:
+        pass  # already answered from the race notes
+    elif len(detected_drivers) >= 2 or (("head to head" in msg_lower or "compare" in msg_lower or " vs " in msg_lower) and len(detected_drivers) >= 1):
         d1 = detected_drivers[0].capitalize()
         d2 = detected_drivers[1].capitalize() if len(detected_drivers) >= 2 else ("Verstappen" if d1 != "Verstappen" else "Hamilton")
         try:
@@ -158,18 +198,28 @@ async def chat_assistant_endpoint(
             reply = f"Could not calculate championship standings for {target_year}: {e}"
 
     else:
-        # Fallback query or guidance
-        reply = (
-            "I am the **F1 AI Strategist & Analytics Assistant**, powered by the FastMCP calculations engine.\n\n"
-            "Here are things I can calculate for you:\n"
-            "- **Championship Recalculation**: *'Who wins the 2008 championship with 2025 points?'* or *'Recalculate 1988 under modern rules'*\n"
-            "- **Driver Head-to-Head**: *'Compare Hamilton and Alonso in 2007'* or *'Senna vs Prost'*\n"
-            "- **Race Classification**: *'Show 2021 Abu Dhabi Grand Prix results'* or *'Monaco 2019'*\n"
-            "- **Scoring Eras**: *'List historical points systems'*"
-        )
+        # No rule matched: answer from the race notes (RAG), if the index is built.
+        rag = _answer_from_notes(msg, llm)
+        if rag is not None:
+            tool_called = "race_notes_rag"
+            tool_args = {"query": msg}
+            structured_data = {"sources": rag["sources"], "llm": rag["llm"]}
+            reply = rag["reply"]
+        else:
+            # No index either: explain what the assistant can do.
+            reply = (
+                "I am the **F1 AI Strategist & Analytics Assistant**, powered by the FastMCP calculations engine.\n\n"
+                "Here are things I can calculate for you:\n"
+                "- **Championship Recalculation**: *'Who wins the 2008 championship with 2025 points?'* or *'Recalculate 1988 under modern rules'*\n"
+                "- **Driver Head-to-Head**: *'Compare Hamilton and Alonso in 2007'* or *'Senna vs Prost'*\n"
+                "- **Race Classification**: *'Show 2021 Abu Dhabi Grand Prix results'* or *'Monaco 2019'*\n"
+                "- **Scoring Eras**: *'List historical points systems'*\n"
+                "- **Anything else about a race**: build the race notes with `python -m ml.race_rag`"
+            )
 
     # Enhance narrative commentary with Cloud LLM (Gemini 2.0 Flash / Vertex AI) or local Ollama
-    if os.getenv("ENABLE_CHAT_LLM", "true").lower() in ("true", "1") and tool_called:
+    # The RAG answer is already written by the LLM from the notes; no second pass.
+    if os.getenv("ENABLE_CHAT_LLM", "true").lower() in ("true", "1") and tool_called and tool_called != "race_notes_rag":
         try:
             llm_prompt = (
                 f"You are an expert Formula 1 racing analyst. The user asked: '{msg}'.\n\n"

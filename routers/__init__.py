@@ -8,6 +8,7 @@ from routers.simulation import router as simulation_router
 from routers.chat import router as chat_router
 from routers.drivers import router as drivers_router
 from routers.constructors import router as constructors_router
+from routers.race_ml import router as race_ml_router
 
 __all__ = [
     "pages_router",
@@ -18,4 +19,5 @@ __all__ = [
     "chat_router",
     "drivers_router",
     "constructors_router",
+    "race_ml_router",
 ]

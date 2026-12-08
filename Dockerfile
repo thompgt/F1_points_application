@@ -1,7 +1,8 @@
 # Single-stage: the app is a plain FastAPI/uvicorn service with no compiled
-# extensions, and the seed CSVs it ships (lap_times.csv is 18MB) are the
-# actual runtime data in the documented DATABASE_URL="" fallback mode -- a
-# multi-stage build here would only add complexity, not shrink the image.
+# extensions, and the seed CSVs in data/ are the actual runtime data in the
+# documented DATABASE_URL="" fallback mode -- a multi-stage build here would
+# only add complexity, not shrink the image. data/ is not in git: run
+# `python scripts/fetch_data.py --fetch` before `docker build` so COPY picks it up.
 FROM python:3.13-slim
 
 WORKDIR /app

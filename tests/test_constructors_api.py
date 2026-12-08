@@ -1,8 +1,12 @@
 """The Constructors API: records, team histories and race logs."""
 
+import pytest
 from fastapi.testclient import TestClient
 
 from main import app
+
+# Every test here reads the local datasets in data/ (not in git).
+pytestmark = pytest.mark.needs_data
 
 client = TestClient(app)
 

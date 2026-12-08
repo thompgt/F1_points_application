@@ -1,26 +1,27 @@
 #!/usr/bin/env python3
 """Check, fetch and regenerate the F1 datasets this app reads.
 
-Three groups of files live at the repo root, and they are not the same kind of
+Every dataset lives in ``data/`` (``DATA_DIR``), and none of it is in git: a
+fresh clone runs ``--fetch`` first. Three groups of files, not the same kind of
 thing:
 
 **Required seed CSVs** -- ``results``, ``races``, ``drivers``, ``seasons``,
-``constructors``, ``driver_standings``, ``constructor_standings``. These are
-tracked in git (the Constructors section reads ``constructor_standings``). ``load_data()``
-falls back to them whenever the database is unreachable or unseeded, the health
-probe checks for them, and the test suite scores whole eras of ``results.csv``
-against Ergast's own points column. A clone without them cannot start.
+``constructors``, ``driver_standings``, ``constructor_standings``.
+``load_data()`` falls back to them whenever the database is unreachable or
+unseeded, the health probe checks for them, and the test suite scores whole eras
+of ``results.csv`` against Ergast's own points column. A clone without them
+cannot start.
 
 **Optional bulk CSVs** -- ``lap_times`` (18 MB), ``constructor_results``,
-``circuits``. Nothing in the codebase reads any of
-them. They are no longer tracked; fetch them here if you want them.
+``circuits``. The app does not read them; ``scripts/ingest_fastf1.py`` uses
+``lap_times`` to build tyre stints.
 
 **Derived files** -- ``adjusted_results.csv`` is output, not input: it is what
-``adjusted_points.py`` writes. It was tracked as though it were data. Regenerate
-it with ``--regenerate-adjusted`` instead.
+``adjusted_points.py`` writes. Regenerate it with ``--regenerate-adjusted``.
 
 Usage::
 
+    python scripts/fetch_data.py --fetch    # rebuild data/ from Kaggle + Jolpica (local only)
     python scripts/fetch_data.py            # report what is present
     python scripts/fetch_data.py --check    # exit 1 if a required file is bad (CI)
     python scripts/fetch_data.py --fetch-optional
@@ -35,6 +36,11 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from config import DATA_DIR  # noqa: E402
+
+DATA = str(DATA_DIR)
 
 # Upstream: the Kaggle mirror of the Ergast database, which is where these CSVs
 # came from. Ergast itself was retired at the end of 2024; scripts/import_jolpica.py
@@ -73,7 +79,7 @@ def check(verbose: bool = True) -> int:
     problems = []
 
     for name, (min_rows, needed_columns) in REQUIRED.items():
-        path = os.path.join(ROOT, name)
+        path = os.path.join(DATA, name)
         if not os.path.isfile(path):
             problems.append(f"{name}: missing")
             continue
@@ -91,10 +97,10 @@ def check(verbose: bool = True) -> int:
 
     if verbose:
         for name in OPTIONAL:
-            present = os.path.isfile(os.path.join(ROOT, name))
+            present = os.path.isfile(os.path.join(DATA, name))
             print(f"  {'present ' if present else 'absent  '} {name:<24} (optional, unused by the app)")
 
-        derived = os.path.join(ROOT, "adjusted_results.csv")
+        derived = os.path.join(DATA, "adjusted_results.csv")
         state = "present" if os.path.isfile(derived) else "absent"
         print(f"  {state:<8} {'adjusted_results.csv':<24} (derived; --regenerate-adjusted)")
 
@@ -111,7 +117,7 @@ def fetch_optional() -> int:
         print(
             "The Kaggle CLI is not available or not authenticated.\n"
             f"  pip install kaggle, put an API token in ~/.kaggle/kaggle.json, then rerun.\n"
-            f"  Or download by hand from {KAGGLE_URL} and unzip into the repo root.\n"
+            f"  Or download by hand from {KAGGLE_URL} and unzip into {DATA}.\n"
             f"  These files are optional: nothing in the app reads them.",
             file=sys.stderr,
         )
@@ -120,10 +126,38 @@ def fetch_optional() -> int:
     for name in OPTIONAL:
         print(f"fetching {name} ...")
         subprocess.run(
-            ["kaggle", "datasets", "download", "-d", KAGGLE_DATASET, "-f", name, "-p", ROOT, "--unzip"],
+            ["kaggle", "datasets", "download", "-d", KAGGLE_DATASET, "-f", name, "-p", DATA, "--unzip"],
             check=True,
         )
     return 0
+
+
+def fetch_all() -> int:
+    """Rebuild DATA_DIR from public sources. The data is local-only, never in git.
+
+    Downloads the Kaggle snapshot (needs the Kaggle CLI and a token), then
+    scripts/import_jolpica.py appends the seasons after it.
+    """
+    os.makedirs(DATA, exist_ok=True)
+    try:
+        subprocess.run(["kaggle", "--version"], check=True, capture_output=True)
+    except (OSError, subprocess.CalledProcessError):
+        print(
+            "The Kaggle CLI is not available.\n"
+            "  pip install kaggle, put an API token in ~/.kaggle/kaggle.json, then rerun.\n"
+            f"  Or download by hand from {KAGGLE_URL} and unzip into {DATA}.",
+            file=sys.stderr,
+        )
+        return 1
+    for name in (*REQUIRED, *OPTIONAL):
+        print(f"fetching {name} ...")
+        subprocess.run(
+            ["kaggle", "datasets", "download", "-d", KAGGLE_DATASET, "-f", name, "-p", DATA, "--unzip"],
+            check=True,
+        )
+    print("appending recent seasons from Jolpica ...")
+    code = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "import_jolpica.py")], cwd=ROOT).returncode
+    return code or (0 if check(verbose=True) == 0 else 1)
 
 
 def regenerate_adjusted() -> int:
@@ -139,10 +173,13 @@ def regenerate_adjusted() -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true", help="exit non-zero if a required CSV is missing or short")
+    parser.add_argument("--fetch", action="store_true", help="rebuild DATA_DIR from Kaggle + Jolpica")
     parser.add_argument("--fetch-optional", action="store_true", help="download the untracked bulk CSVs from Kaggle")
     parser.add_argument("--regenerate-adjusted", action="store_true", help="rebuild adjusted_results.csv")
     args = parser.parse_args()
 
+    if args.fetch:
+        return fetch_all()
     if args.fetch_optional:
         return fetch_optional()
     if args.regenerate_adjusted:
@@ -154,7 +191,7 @@ def main() -> int:
     if problems:
         print(
             f"\n{problems} problem(s) with the required seed CSVs.\n"
-            f"They are tracked in git, so `git checkout -- '*.csv'` usually fixes this.\n"
+            f"The CSVs are not in git: `python scripts/fetch_data.py --fetch` downloads them.\n"
             f"Otherwise re-download from {KAGGLE_URL}.",
             file=sys.stderr,
         )

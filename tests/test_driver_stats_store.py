@@ -4,15 +4,20 @@ import pandas as pd
 import pytest
 from sqlalchemy import create_engine
 
+from config import data_path
+
 import driver_stats as ds
 import driver_stats_store as store
+
+# Every test here reads the local datasets in data/ (not in git).
+pytestmark = pytest.mark.needs_data
 
 NA = ["\\N"]
 
 
 @pytest.fixture(scope="module")
 def frames():
-    load = lambda name: pd.read_csv(f"{name}.csv", na_values=NA)  # noqa: E731
+    load = lambda name: pd.read_csv(data_path(f"{name}.csv"), na_values=NA)  # noqa: E731
     results, races, drivers = load("results"), load("races"), load("drivers")
     seasons, constructors, standings = load("seasons"), load("constructors"), load("driver_standings")
     # A few seasons keep the test quick; the logic does not care how many.

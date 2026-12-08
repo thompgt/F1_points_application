@@ -29,18 +29,19 @@ import warnings
 import pandas as pd
 
 import scoring
+from config import DATA_DIR
 
 warnings.filterwarnings("ignore")
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-OUTPUT_CSV = os.path.join(ROOT, "adjusted_results.csv")
+OUTPUT_CSV = os.path.join(DATA_DIR, "adjusted_results.csv")
 
 # Kaggle's exports use a literal \N for missing values.
 NA_VALUES = ["\\N"]
 
 
 def load_frames():
-    read = lambda name: pd.read_csv(os.path.join(ROOT, f"{name}.csv"), na_values=NA_VALUES)  # noqa: E731
+    read = lambda name: pd.read_csv(os.path.join(DATA_DIR, f"{name}.csv"), na_values=NA_VALUES)  # noqa: E731
     return read("results"), read("races"), read("drivers")
 
 

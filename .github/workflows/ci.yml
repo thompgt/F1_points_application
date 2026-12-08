@@ -35,5 +35,7 @@ jobs:
       - name: Lint
         run: ruff check .
 
+      # The datasets are local-only (data/ is not in git), so tests marked
+      # needs_data are skipped here; everything else runs.
       - name: Test
-        run: pytest tests/ -q --durations=10
+        run: pytest tests/ -q -rs --durations=10

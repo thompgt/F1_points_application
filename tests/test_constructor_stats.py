@@ -3,14 +3,19 @@
 import pandas as pd
 import pytest
 
+from config import data_path
+
 import constructor_stats as cs
+
+# Every test here reads the local datasets in data/ (not in git).
+pytestmark = pytest.mark.needs_data
 
 NA = ["\\N"]
 
 
 @pytest.fixture(scope="module")
 def data():
-    load = lambda name: pd.read_csv(f"{name}.csv", na_values=NA)  # noqa: E731
+    load = lambda name: pd.read_csv(data_path(f"{name}.csv"), na_values=NA)  # noqa: E731
     return {
         "results": load("results"),
         "races": load("races"),

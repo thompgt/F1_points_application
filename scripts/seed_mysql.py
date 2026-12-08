@@ -12,7 +12,6 @@ Usage:
 """
 
 import argparse
-import os
 import sys
 from pathlib import Path
 
@@ -25,6 +24,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(REPO_ROOT / ".env")
 sys.path.insert(0, str(REPO_ROOT))
 
+from config import DATA_DIR  # noqa: E402
 from db import engine, DATABASE_URL  # noqa: E402
 
 # Kaggle's F1 exports use the literal two-character sequence \N for missing values.
@@ -163,7 +163,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--force", action="store_true", help="drop and reload tables that already have rows")
     parser.add_argument("--tables", nargs="*", choices=sorted(TABLES), help="only seed these tables")
-    parser.add_argument("--data-dir", default=os.getenv("DATA_DIR", str(REPO_ROOT)), help="directory holding the CSVs")
+    parser.add_argument("--data-dir", default=str(DATA_DIR), help="directory holding the CSVs")
     args = parser.parse_args()
 
     safe_url = DATABASE_URL

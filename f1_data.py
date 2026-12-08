@@ -3,12 +3,12 @@
 import os
 import time
 from functools import lru_cache
-from pathlib import Path
 from typing import Optional
 
 import pandas as pd
 
 import metrics
+from config import data_path
 import scoring
 from db import engine
 from middleware import get_logger
@@ -65,9 +65,9 @@ def _load_from_database():
 
 
 def _load_from_csv():
-    """Read the F1 datasets from the seed CSVs in the repo."""
+    """Read the F1 datasets from the seed CSVs in DATA_DIR."""
     # Kaggle's exports use a literal \N for missing values.
-    return [pd.read_csv(f'{table}.csv', na_values=['\\N']) for table in DATA_TABLES]
+    return [pd.read_csv(data_path(f'{table}.csv'), na_values=['\\N']) for table in DATA_TABLES]
 
 
 @lru_cache(maxsize=1)
@@ -139,7 +139,7 @@ def load_constructor_standings() -> pd.DataFrame:
             return frame
     except Exception as exc:
         logger.info(f"constructor_standings not in the database ({exc.__class__.__name__}); reading the CSV")
-    path = Path('constructor_standings.csv')
+    path = data_path('constructor_standings.csv')
     if path.is_file():
         return pd.read_csv(path, na_values=['\\N'])
     logger.warning("No constructor_standings table or CSV: official constructor positions will be blank")
