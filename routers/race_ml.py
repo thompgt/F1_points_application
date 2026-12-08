@@ -10,6 +10,10 @@ from fastapi import APIRouter, Depends
 from dependencies import get_f1_data
 from middleware import get_logger
 
+# Imported here, at startup, not inside the handlers: two first requests importing
+# scikit-learn at once in worker threads can see it half-initialised and fail.
+from ml import degradation, position_model, strategy, tyre_store  # noqa: E402,F401
+
 logger = get_logger("f1_calculator.race_ml")
 router = APIRouter(tags=["Race ML"])
 
@@ -26,8 +30,6 @@ def _unavailable(reason: str) -> dict:
 @router.get("/api/race/{race_id}/strategy")
 def race_strategy(race_id: int, data: Tuple[pd.DataFrame, ...] = Depends(get_f1_data)):
     """Optimal pit strategy for the race and each finisher's time lost to their own."""
-    from ml import degradation, strategy, tyre_store
-
     if degradation.load() is None:
         return _unavailable("The degradation model has not been trained yet (python -m ml.degradation).")
     if not tyre_store.has_race(race_id):
@@ -50,8 +52,6 @@ def race_strategy(race_id: int, data: Tuple[pd.DataFrame, ...] = Depends(get_f1_
 @router.get("/api/race/{race_id}/prediction")
 def race_prediction(race_id: int, data: Tuple[pd.DataFrame, ...] = Depends(get_f1_data)):
     """Predicted finishing order from pre-race information, against the real result."""
-    from ml import position_model
-
     try:
         result = position_model.predict_race(race_id)
     except Exception:
