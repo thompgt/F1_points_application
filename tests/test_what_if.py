@@ -293,7 +293,7 @@ def test_countback_tie_breaker_with_promoted_results():
 
 
 import json
-from main import create_what_if_battle_chart
+from charts import create_what_if_battle_chart
 
 
 def test_create_what_if_battle_chart_limits_to_top_10():

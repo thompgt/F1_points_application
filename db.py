@@ -1,3 +1,5 @@
+import config  # noqa: F401  (loads .env before DATABASE_URL is read below)
+
 from sqlalchemy import create_engine, Column, Float, Integer, String, Text, DateTime, inspect
 from sqlalchemy.orm import declarative_base, sessionmaker
 from sqlalchemy.sql import func

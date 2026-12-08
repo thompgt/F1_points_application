@@ -176,7 +176,12 @@ flowchart LR
 
 ```
 F1_points_application/
-├── main.py                      # FastAPI app: routes, Plotly charts, and report endpoints
+├── main.py                      # FastAPI app: wires middleware, routers and the MCP server
+├── config.py                    # Settings read from the environment (loads .env)
+├── f1_data.py                   # Loads the datasets; builds the points-adjusted results
+├── charts.py                    # Plotly chart builders
+├── h2h_cache.py                 # Redis + SQL cache for head-to-head answers
+├── routers/                     # One FastAPI router per area: pages, standings, head-to-head, chat, ...
 ├── scoring.py                   # Points rules, named systems, countback standings
 ├── driver_stats.py              # Per-season driver stats, teammate battles, records, streaks
 ├── driver_stats_store.py        # Per-(system, season) stats cache in the app database
@@ -301,16 +306,16 @@ nothing else".
 
 | Role | Model / component | Where |
 |---|---|---|
-| Text generation | `llama3.1:8b` via Ollama — fixed in code as `FIXED_OLLAMA_MODEL`, not user-selectable from the UI | `main.py`, called through `POST {OLLAMA_BASE_URL}/api/generate` |
+| Text generation | `llama3.1:8b` via Ollama — fixed in code as `FIXED_OLLAMA_MODEL`, not user-selectable from the UI | `routers/simulation.py`, called through `POST {OLLAMA_BASE_URL}/api/generate` |
 | Vector store + embeddings | ChromaDB in-memory client, collection `f1_seasons`, using Chroma's default embedding function | `season_simulator.py` |
 | Retrieval corpus | Wikipedia season pages (`wikipedia-api`); the page summary is stored as a document in the Chroma collection and queried for context | `season_simulator.py` |
-| Optional telemetry source | `fastf1` for qualifying-gap data in head-to-head (off by default) | `main.py`, `ENABLE_FASTF1_QUALI_GAP` |
+| Optional telemetry source | `fastf1` for qualifying-gap data in head-to-head (off by default) | `routers/head_to_head.py`, `ENABLE_FASTF1_QUALI_GAP` |
 
 ---
 
 ## How it works
 
-**1. Data load.** `load_data()` in `main.py` reads the six datasets
+**1. Data load.** `load_data()` in `f1_data.py` reads the six datasets
 (`results`, `races`, `drivers`, `seasons`, `constructors`, `driver_standings`)
 out of the configured database with `pd.read_sql_table`, and is wrapped in
 `lru_cache(maxsize=1)` so the frames are loaded once per process. If any table

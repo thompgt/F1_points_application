@@ -103,11 +103,12 @@ def test_dnfs_plot_behind_the_last_finisher_of_their_own_race():
     """
     import json
 
-    import main
+    import charts
+    import f1_data
 
     for season, minimum in ((1955, 22), (2021, 20)):
-        frame = main.build_enriched_results(season=season)
-        chart = json.loads(main.create_race_results_timeline_chart(frame, season))
+        frame = f1_data.build_enriched_results(season=season)
+        chart = json.loads(charts.create_race_results_timeline_chart(frame, season))
         plotted = [y for trace in chart['data'] for y in trace['y']]
         assert max(plotted) > minimum, (
             f"{season} plots nothing below P{minimum}; DNFs are being drawn "
@@ -307,7 +308,7 @@ def _sample_payload(marker):
 
 
 def _clear_h2h_rows(key):
-    import main
+    import h2h_cache
     from db import HeadToHeadCache, SessionLocal
 
     with SessionLocal() as db:
@@ -315,19 +316,19 @@ def _clear_h2h_rows(key):
             driver1_id=key[0], driver2_id=key[1], season=key[2], mode=key[3]
         ).delete()
         db.commit()
-    if main.REDIS_CLIENT:
-        main.REDIS_CLIENT.delete(f"h2h:test:{key[0]}:{key[1]}")
+    if h2h_cache.REDIS_CLIENT:
+        h2h_cache.REDIS_CLIENT.delete(f"h2h:test:{key[0]}:{key[1]}")
 
 
 def test_h2h_cache_round_trips():
-    import main
+    import h2h_cache
 
     key = (999001, 999002, 1999, 'season')
     _clear_h2h_rows(key)
     try:
-        assert main.h2h_cache_get('h2h:test:999001:999002', *key) is None
-        main.h2h_cache_put('h2h:test:999001:999002', *key, _sample_payload(1))
-        assert main.h2h_cache_get('h2h:test:999001:999002', *key)['driver1_stats']['avg_finish'] == 1
+        assert h2h_cache.h2h_cache_get('h2h:test:999001:999002', *key) is None
+        h2h_cache.h2h_cache_put('h2h:test:999001:999002', *key, _sample_payload(1))
+        assert h2h_cache.h2h_cache_get('h2h:test:999001:999002', *key)['driver1_stats']['avg_finish'] == 1
     finally:
         _clear_h2h_rows(key)
 
@@ -338,14 +339,14 @@ def test_h2h_cache_upserts_instead_of_growing():
     Re-seeding the data then meant the table grew forever while serving the
     original answer, because nothing expired or replaced it.
     """
-    import main
+    import h2h_cache
     from db import HeadToHeadCache, SessionLocal
 
     key = (999003, 999004, 1999, 'season')
     _clear_h2h_rows(key)
     try:
         for marker in range(1, 4):
-            main.h2h_cache_put('h2h:test:999003:999004', *key, _sample_payload(marker))
+            h2h_cache.h2h_cache_put('h2h:test:999003:999004', *key, _sample_payload(marker))
 
         with SessionLocal() as db:
             rows = db.query(HeadToHeadCache).filter_by(
@@ -353,7 +354,7 @@ def test_h2h_cache_upserts_instead_of_growing():
             ).count()
         assert rows == 1, f"three writes left {rows} rows behind"
 
-        served = main.h2h_cache_get('h2h:test:999003:999004', *key)
+        served = h2h_cache.h2h_cache_get('h2h:test:999003:999004', *key)
         assert served['driver1_stats']['avg_finish'] == 3, "cache served a stale payload"
     finally:
         _clear_h2h_rows(key)
@@ -361,26 +362,26 @@ def test_h2h_cache_upserts_instead_of_growing():
 
 def test_h2h_cache_expires_old_sql_rows(monkeypatch):
     """Redis rows had a 1h TTL; SQL rows had none at all."""
-    import main
+    import h2h_cache
 
     key = (999005, 999006, 1999, 'season')
     _clear_h2h_rows(key)
     try:
-        main.h2h_cache_put('h2h:test:999005:999006', *key, _sample_payload(1))
-        assert main.h2h_cache_get('h2h:test:999005:999006', *key) is not None
+        h2h_cache.h2h_cache_put('h2h:test:999005:999006', *key, _sample_payload(1))
+        assert h2h_cache.h2h_cache_get('h2h:test:999005:999006', *key) is not None
 
         # Re-read with a TTL of zero: the row is now older than the cutoff.
-        monkeypatch.setattr(main, 'H2H_CACHE_TTL_SECONDS', 0)
-        if main.REDIS_CLIENT:
-            main.REDIS_CLIENT.delete('h2h:test:999005:999006')
-        assert main.h2h_cache_get('h2h:test:999005:999006', *key) is None
+        monkeypatch.setattr(h2h_cache, 'H2H_CACHE_TTL_SECONDS', 0)
+        if h2h_cache.REDIS_CLIENT:
+            h2h_cache.REDIS_CLIENT.delete('h2h:test:999005:999006')
+        assert h2h_cache.h2h_cache_get('h2h:test:999005:999006', *key) is None
     finally:
         _clear_h2h_rows(key)
 
 
 def test_h2h_cache_read_survives_a_broken_backend(monkeypatch):
     """A dead cache must degrade to a miss, not a 500 -- but must be counted."""
-    import main
+    import h2h_cache
 
     class Broken:
         def get(self, *args, **kwargs):
@@ -392,10 +393,10 @@ def test_h2h_cache_read_survives_a_broken_backend(monkeypatch):
         def delete(self, *args, **kwargs):
             return None
 
-    monkeypatch.setattr(main, 'REDIS_CLIENT', Broken())
-    before = main.metrics.h2h_cache_total.labels(backend='redis', outcome='error')._value.get()
-    assert main.h2h_cache_get('h2h:test:broken', 999007, 999008, 1999, 'season') is None
-    after = main.metrics.h2h_cache_total.labels(backend='redis', outcome='error')._value.get()
+    monkeypatch.setattr(h2h_cache, 'REDIS_CLIENT', Broken())
+    before = h2h_cache.metrics.h2h_cache_total.labels(backend='redis', outcome='error')._value.get()
+    assert h2h_cache.h2h_cache_get('h2h:test:broken', 999007, 999008, 1999, 'season') is None
+    after = h2h_cache.metrics.h2h_cache_total.labels(backend='redis', outcome='error')._value.get()
     assert after == before + 1, "a broken cache went unrecorded"
 
 
@@ -484,11 +485,12 @@ def test_standings_carry_the_real_result_alongside_the_recalculated_one():
 def test_chart_lines_are_coloured_by_team_with_teammates_dashed():
     import json
 
-    import main
+    import charts
+    import f1_data
     from team_colors import team_color
 
-    frame = main.build_enriched_results([25, 18, 15, 12, 10, 8, 6, 4, 2, 1], season=1988)
-    chart = json.loads(main.create_title_fight_chart(frame, 1988, "Modern"))
+    frame = f1_data.build_enriched_results([25, 18, 15, 12, 10, 8, 6, 4, 2, 1], season=1988)
+    chart = json.loads(charts.create_title_fight_chart(frame, 1988, "Modern"))
     lines = {trace['name']: trace['line'] for trace in chart['data']}
 
     assert lines['A. Prost'] == {'dash': 'solid', 'color': team_color('McLaren')}

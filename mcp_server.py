@@ -26,11 +26,7 @@ mcp = FastMCP(
 
 import gcs_storage
 import scoring
-from main import (
-    build_enriched_results,
-    calculate_standings,
-    load_data,
-)
+from f1_data import build_enriched_results, calculate_standings, load_data
 
 
 

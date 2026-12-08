@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Generator, Tuple
 import pandas as pd
+
+import f1_data
 from sqlalchemy.orm import Session
 
 from db import get_db
@@ -22,14 +24,12 @@ def get_db_session() -> Generator[Session, None, None]:
 
 def get_f1_data() -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Provide cached F1 domain datasets (results, races, drivers, seasons, constructors, standings)."""
-    import main
-    return main.load_data()
+    return f1_data.load_data()
 
 
 def get_constructor_standings() -> pd.DataFrame:
     """Provide the cached constructors' standings (after every round)."""
-    import main
-    return main.load_constructor_standings()
+    return f1_data.load_constructor_standings()
 
 
 def get_cloud_llm_service() -> CloudLLMService:

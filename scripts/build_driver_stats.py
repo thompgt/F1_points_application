@@ -26,7 +26,7 @@ os.chdir(ROOT)  # load_data reads the seed CSVs relative to the repo root
 def main() -> int:
     import db
     import driver_stats_store
-    from main import load_data
+    from f1_data import load_data
 
     started = time.perf_counter()
     recomputed = driver_stats_store.ensure_fresh(load_data())

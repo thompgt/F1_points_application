@@ -322,9 +322,9 @@ def test_every_named_system_declares_its_range_and_modifiers():
 
 @pytest.fixture(scope="module")
 def real_data():
-    import main
+    import f1_data
 
-    results, races, _, _, _, _ = main.load_data()
+    results, races, _, _, _, _ = f1_data.load_data()
     return results, races
 
 
