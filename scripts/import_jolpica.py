@@ -5,8 +5,8 @@ The tracked CSVs are the Kaggle mirror of the Ergast database, and Ergast
 stopped at the end of 2024. Jolpica (https://api.jolpi.ca/ergast/f1/) is the
 community continuation of the Ergast API: same endpoints, same JSON shape, same
 string ids. This script pulls whole seasons from it and appends them to
-``races``, ``results``, ``driver_standings``, ``drivers``, ``constructors``,
-``seasons`` (and ``circuits`` if that optional file is present), in the same
+``races``, ``results``, ``driver_standings``, ``constructor_standings``,
+``drivers``, ``constructors``, ``seasons`` (and ``circuits`` if that optional file is present), in the same
 quoting and ``\\N`` convention as the Kaggle files, so every loader keeps working.
 
 Ergast's string ids (``max_verstappen``, ``red_bull``) are mapped onto the
@@ -38,8 +38,8 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 API = "https://api.jolpi.ca/ergast/f1"
 # Jolpica's published limits are 4 requests a second and 500 an hour, but it
-# throttles short bursts well below that. A season is ~30 calls, so one a second
-# costs half a minute and avoids the 429s.
+# throttles short bursts well below that. A season is ~55 calls, so one a second
+# costs about a minute and avoids the 429s.
 REQUEST_GAP_SECONDS = 1.0
 FIRST_SEASON = 2025  # first season missing from the Kaggle snapshot
 
@@ -190,6 +190,7 @@ class Importer:
         self.races = CsvFile("races.csv")
         self.results = CsvFile("results.csv")
         self.standings = CsvFile("driver_standings.csv")
+        self.constructor_standings = CsvFile("constructor_standings.csv")
         self.drivers = CsvFile("drivers.csv")
         self.constructors = CsvFile("constructors.csv")
         self.seasons = CsvFile("seasons.csv")
@@ -275,11 +276,14 @@ class Importer:
         self.races.remove_where(lambda row: self.races.field(row, "year") == str(year))
         self.results.remove_where(lambda row: self.results.field(row, "raceId") in old_race_ids)
         self.standings.remove_where(lambda row: self.standings.field(row, "raceId") in old_race_ids)
+        self.constructor_standings.remove_where(
+            lambda row: self.constructor_standings.field(row, "raceId") in old_race_ids)
         self.seasons.remove_where(lambda row: self.seasons.field(row, "year") == str(year))
 
         next_race_id = max(self.races.max_id("raceId"), max(existing.values(), default=0)) + 1
         next_result_id = self.results.max_id("resultId") + 1
         next_standing_id = self.standings.max_id("driverStandingsId") + 1
+        next_team_standing_id = self.constructor_standings.max_id("constructorStandingsId") + 1
         self.seasons.add([year, f"https://en.wikipedia.org/wiki/{year}_Formula_One_World_Championship"])
 
         unknown_statuses = set()
@@ -331,13 +335,23 @@ class Importer:
                 ])
                 next_standing_id += 1
 
+            team_standings = _get(f"{year}/{race['round']}/constructorStandings", limit=100)
+            lists = team_standings["StandingsTable"]["StandingsLists"]
+            for entry in lists[0]["ConstructorStandings"] if lists else []:
+                self.constructor_standings.add([
+                    next_team_standing_id, race["_raceId"], self.constructor_id(entry["Constructor"]),
+                    _num(entry.get("points")), _int(entry.get("position")),
+                    entry.get("positionText"), _int(entry.get("wins")),
+                ])
+                next_team_standing_id += 1
+
         if unknown_statuses:
             print(f"  {year}: statuses with no Ergast statusId, left null: {sorted(unknown_statuses)}")
         print(f"  {year}: {len(results)} rounds, last {results[-1]['raceName']} ({results[-1]['date']})")
         return len(results)
 
     def files(self):
-        return [f for f in (self.races, self.results, self.standings, self.drivers,
+        return [f for f in (self.races, self.results, self.standings, self.constructor_standings, self.drivers,
                             self.constructors, self.seasons, self.circuits) if f is not None]
 
 

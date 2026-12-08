@@ -88,6 +88,15 @@ TABLES = {
         },
         ["driverStandingsId", "raceId", "driverId"],
     ),
+    "constructor_standings": (
+        "constructor_standings.csv",
+        {
+            "constructorStandingsId": Integer, "raceId": Integer, "constructorId": Integer,
+            "points": Float, "position": Integer, "positionText": String(8),
+            "wins": Integer,
+        },
+        ["constructorStandingsId", "raceId", "constructorId"],
+    ),
 }
 
 
