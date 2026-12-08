@@ -20,6 +20,7 @@ from routers import (
     drivers_router,
     head_to_head_router,
     pages_router,
+    race_ml_router,
     races_router,
     simulation_router,
     standings_router,
@@ -86,6 +87,7 @@ app.include_router(head_to_head_router)
 app.include_router(chat_router)
 app.include_router(simulation_router)
 app.include_router(races_router)
+app.include_router(race_ml_router)
 app.include_router(drivers_router)
 app.include_router(constructors_router)
 

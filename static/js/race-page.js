@@ -41,6 +41,84 @@ function gainsChart(results) {
     return rows.reduce((best, r) => (r.gained > best.gained ? r : best), rows[0]);
 }
 
+const PLOT_LAYOUT = {
+    paper_bgcolor: 'rgba(0,0,0,0)',
+    plot_bgcolor: 'rgba(0,0,0,0)',
+    font: { family: 'Titillium Web, sans-serif', color: '#C4C8CF', size: 12 },
+    margin: { t: 8, r: 16, b: 44, l: 56 },
+};
+const AXIS = { gridcolor: '#22252B', zerolinecolor: '#9CA3AF', tickfont: { family: 'JetBrains Mono, monospace', color: '#9CA3AF' } };
+
+const lapList = (stops) => (stops.length ? stops.map((s) => `L${s}`).join(', ') : 'no stop');
+const stopWord = (n) => `${n} stop${n === 1 ? '' : 's'}`;
+
+function wearChart(curve) {
+    Plotly.react('wearChart', [{
+        type: 'scatter',
+        mode: 'lines',
+        x: curve.map((p) => p.tyre_age),
+        y: curve.map((p) => p.delta_s),
+        line: { color: '#E10600', width: 3, shape: 'spline' },
+        hovertemplate: 'Tyre age %{x}: +%{y:.2f}s<extra></extra>',
+    }], {
+        ...PLOT_LAYOUT,
+        height: 280,
+        xaxis: { ...AXIS, title: { text: 'Tyre age (laps)', font: { color: '#9CA3AF' } } },
+        yaxis: { ...AXIS, title: { text: 'Slower per lap (s)', font: { color: '#9CA3AF' } }, rangemode: 'tozero' },
+    }, { displaylogo: false, responsive: true });
+}
+
+async function loadStrategy() {
+    let data;
+    try {
+        const resp = await fetch(`/api/race/${raceId}/strategy`);
+        data = await resp.json();
+    } catch (err) {
+        data = { available: false, reason: err.message };
+    }
+    if (!data.available) {
+        $('#strategySummary').innerHTML = `<p class="empty">${esc(data.reason || 'No strategy analysis for this race.')}</p>`;
+        $('#wearChart').innerHTML = '<p class="fine">No tyre data for this race.</p>';
+        return;
+    }
+
+    const opt = data.optimal;
+    const best = data.best_strategist;
+    const alt = data.alternatives
+        .filter((a) => a.stop_count !== opt.stop_count)
+        .map((a) => `${stopWord(a.stop_count)} (${lapList(a.stops)}) +${a.slower_by_s.toFixed(1)}s`)
+        .join(' · ');
+    $('#strategySummary').innerHTML = `
+        <div class="stat-tiles">
+            ${stat('Optimal plan', stopWord(opt.stop_count), lapList(opt.stops))}
+            ${best ? stat('Best strategist', best.code || best.name, `${best.time_lost_s.toFixed(1)}s off optimal`) : ''}
+            ${stat('Pit loss', `${data.pit_loss_s.toFixed(1)}s`, data.neutralised_laps.length ? `${data.neutralised_laps.length} SC/VSC laps` : 'no SC/VSC laps')}
+        </div>
+        ${alt ? `<p class="fine">Next best: ${esc(alt)}</p>` : ''}`;
+
+    const rows = data.drivers.map((d, i) => `
+        <tr${i === 0 ? ' class="leader"' : ''}>
+            <td class="num">${i + 1}</td>
+            <td class="who">${esc(d.name)}</td>
+            <td>${esc(stopWord(d.stops.length))}: ${esc(lapList(d.stops))}${d.under_sc.length ? ` <span class="tag">SC stop</span>` : ''}</td>
+            <td class="num">+${d.time_lost_s.toFixed(1)}s</td>
+        </tr>`).join('');
+    $('#strategyTable').innerHTML = data.drivers.length
+        ? `<div class="table-scroll"><table class="data-table">
+            <thead><tr><th class="num">#</th><th>Driver</th><th>Actual stops</th><th class="num">Lost to strategy</th></tr></thead>
+            <tbody>${rows}</tbody></table></div>`
+        : '<p class="fine">No finisher with a complete pit record.</p>';
+
+    wearChart(data.degradation_curve);
+    const m = data.model;
+    $('#modelNote').textContent = [
+        data.compound_data ? null : 'No compound data: plans are about how many stops and when, not which tyres.',
+        m ? `${m.selected_model === 'linear' ? 'Linear' : 'Gradient-boosted'} wear model, trained on ${m.races} races; `
+            + `error on unseen ${m.holdout_year} laps ${m.mae_s.toFixed(2)}s/lap (gradient boosting ${m.gradient_boosting_mae_s.toFixed(2)}s, `
+            + `linear ${m.baseline_linear_mae_s.toFixed(2)}s, median guess ${m.naive_median_mae_s.toFixed(2)}s).` : null,
+    ].filter(Boolean).join(' ');
+}
+
 async function init() {
     $('#backLink').href = `/?season=${encodeURIComponent(season || '')}&tab=races`;
     if (!raceId) {
@@ -69,6 +147,7 @@ async function init() {
                 + (climber ? stat('Best climb', climber.gained > 0 ? `+${climber.gained}` : String(climber.gained), climber.name) : stat('Points', pts(winner.points), 'to the winner'));
             $('#raceStats').hidden = false;
         }
+        loadStrategy();
     } catch (err) {
         $('#raceTitle').textContent = 'Couldn’t load this race';
         $('#raceResults').innerHTML = `<p class="empty">${esc(err.message)}</p>`;

@@ -2,7 +2,8 @@
 
 Target: ``delta_s``, a clean, fuel-corrected lap's gap to the driver's own
 reference pace in that race (see ml/features.py). Model: scikit-learn HistGradientBoostingRegressor,
-compared against a linear baseline on a held-out season.
+compared against a linear baseline on a held-out season; the one with the lower
+error on that season is saved.
 
     python -m ml.degradation            # train on stored races, print metrics, save
 """
@@ -32,6 +33,12 @@ MODEL_DIR = DATA_DIR / "models"
 MODEL_PATH = MODEL_DIR / "degradation.joblib"
 METRICS_PATH = MODEL_DIR / "degradation.json"
 BASELINE_FEATURES = ["tyre_life", "in_traffic"]
+
+
+def make_linear() -> Pipeline:
+    """The baseline: one straight-line wear rate for every circuit, plus traffic."""
+    select = ColumnTransformer([("num", "passthrough", BASELINE_FEATURES)])
+    return Pipeline([("encode", select), ("model", LinearRegression())])
 
 
 def make_pipeline(numeric: list[str]) -> Pipeline:
@@ -71,21 +78,27 @@ def train(features: Optional[pd.DataFrame] = None, holdout_year: Optional[int] =
 
     # A feature with no values at all (track_temp without FastF1) is left out.
     numeric = [f for f in FEATURES if f not in CATEGORICAL and df[f].notna().any()]
-    model = make_pipeline(numeric).fit(model_matrix(train_df), train_df["delta_s"])
-    baseline = LinearRegression().fit(train_df[BASELINE_FEATURES], train_df["delta_s"])
-    mae = mean_absolute_error(test_df["delta_s"], model.predict(model_matrix(test_df)))
-    base_mae = mean_absolute_error(test_df["delta_s"], baseline.predict(test_df[BASELINE_FEATURES]))
-    naive_mae = mean_absolute_error(test_df["delta_s"], np.full(len(test_df), train_df["delta_s"].mean()))
+    candidates = {"gradient_boosting": lambda: make_pipeline(numeric), "linear": make_linear}
+    scores = {}
+    for name, build in candidates.items():
+        fitted = build().fit(model_matrix(train_df), train_df["delta_s"])
+        scores[name] = mean_absolute_error(test_df["delta_s"], fitted.predict(model_matrix(test_df)))
+    naive_mae = mean_absolute_error(test_df["delta_s"], np.full(len(test_df), train_df["delta_s"].median()))
 
-    final = make_pipeline(numeric).fit(model_matrix(df), df["delta_s"])
+    # Keep whichever generalised better to the unseen season. Without compound
+    # data the per-circuit model tends to lose to one global wear rate.
+    selected = min(scores, key=scores.get)
+    final = candidates[selected]().fit(model_matrix(df), df["delta_s"])
     metrics = {
+        "selected_model": selected,
         "holdout_year": holdout_year,
         "train_laps": int(len(train_df)),
         "test_laps": int(len(test_df)),
         "races": int(df["raceId"].nunique()),
-        "mae_s": round(float(mae), 4),
-        "baseline_linear_mae_s": round(float(base_mae), 4),
-        "naive_mean_mae_s": round(float(naive_mae), 4),
+        "mae_s": round(float(scores[selected]), 4),
+        "gradient_boosting_mae_s": round(float(scores["gradient_boosting"]), 4),
+        "baseline_linear_mae_s": round(float(scores["linear"]), 4),
+        "naive_median_mae_s": round(float(naive_mae), 4),
         "compounds": sorted(df["compound"].unique().tolist()),
         "numeric_features": numeric,
     }

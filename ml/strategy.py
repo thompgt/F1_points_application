@@ -3,8 +3,8 @@
 For one race it predicts the time cost of every 1-, 2- and 3-stop plan, picks the
 fastest, and scores each driver's actual pit stops against it.
 
-How a plan is costed: each racing lap costs the model's predicted ``delta_s``
-for that lap's tyre age and stint, in clean air (fuel burn is the same for
+How a plan is costed: each racing lap costs the model's predicted wear
+``delta_s`` for that lap's tyre age, in clean air (fuel burn is the same for
 every plan, so it cancels); each stop costs
 the race's pit loss. A stop on a lap the field ran under safety car or VSC costs
 less (``SC_PIT_DISCOUNT``), so the optimum uses hindsight about when the
@@ -30,49 +30,39 @@ from ml.features import neutralised_laps
 SC_PIT_DISCOUNT = 0.5      # a stop under safety car / VSC costs about half
 MIN_STINT = 5              # no plan has a stint shorter than this
 MAX_STOPS = 3
-THREE_STOP_STEP = 2        # 3-stop plans are searched on every other lap
 CURVE_LAPS = 40            # tyre ages shown on the degradation curve
 
 
-class LapCostTable:
-    """Predicted ``delta_s`` for every (stint, race lap, tyre age) of one race."""
+class WearCurve:
+    """Predicted wear ``delta_s`` for every tyre age at one race, in clean air.
+
+    Fuel is corrected out of the target and stint is not a feature, so wear
+    depends on tyre age alone and a stint's cost is a running total.
+    """
 
     def __init__(self, model, total_laps: int, circuit_id: int, compound: str, track_temp: Optional[float]):
-        self.total_laps = total_laps
-        laps = np.arange(1, total_laps + 1)
-        rows = [
-            {"stint": s, "lap": lap, "tyre_life": age}
-            for s in range(1, MAX_STOPS + 2)
-            for lap in laps
-            for age in range(1, lap + 1)
-        ]
-        grid = pd.DataFrame(rows)
-        grid["in_traffic"] = 0
-        grid["compound"] = compound
-        grid["circuitId"] = circuit_id
-        grid["track_temp"] = track_temp
-        grid["delta_s"] = degradation.predict(model, grid)
-        self._table = np.full((MAX_STOPS + 2, total_laps + 1, total_laps + 1), np.nan)
-        self._table[grid["stint"], grid["lap"], grid["tyre_life"]] = grid["delta_s"]
+        ages = np.arange(1, total_laps + 1)
+        grid = pd.DataFrame({
+            "tyre_life": ages, "in_traffic": 0, "compound": compound,
+            "circuitId": circuit_id, "track_temp": track_temp,
+        })
+        self.delta = degradation.predict(model, grid)
+        # cumulative[n] = cost of a stint n laps long
+        self.cumulative = np.concatenate([[0.0], np.cumsum(self.delta)])
 
-    def cost(self, stint: int, lap: int, age: int) -> float:
-        return float(self._table[min(stint, MAX_STOPS + 1), lap, age])
+    def stint_cost(self, length: int) -> float:
+        return float(self.cumulative[length])
 
-    def curve(self, lap: int, max_age: int) -> list[dict]:
-        return [{"tyre_age": a, "delta_s": round(self.cost(1, max(lap, a), a), 3)} for a in range(1, max_age + 1)]
+    def points(self, max_age: int) -> list[dict]:
+        return [{"tyre_age": int(a), "delta_s": round(float(d), 3)} for a, d in zip(range(1, max_age + 1), self.delta)]
 
 
-def plan_cost(table: LapCostTable, stops: tuple[int, ...], pit_loss: float, sc_laps: set[int]) -> float:
+def plan_cost(curve: WearCurve, stops: tuple[int, ...], total_laps: int, pit_loss: float, sc_laps: set[int]) -> float:
     """Predicted time (s) of racing the whole distance stopping at the end of ``stops`` laps."""
-    total, stint, age = 0.0, 1, 0
-    stop_set = set(stops)
-    for lap in range(1, table.total_laps + 1):
-        age += 1
-        total += table.cost(stint, lap, age)
-        if lap in stop_set:
-            total += pit_loss * (SC_PIT_DISCOUNT if lap in sc_laps else 1.0)
-            stint, age = stint + 1, 0
-    return total
+    bounds = (0, *stops, total_laps)
+    wear = sum(curve.stint_cost(b - a) for a, b in zip(bounds, bounds[1:]))
+    pits = sum(pit_loss * (SC_PIT_DISCOUNT if s in sc_laps else 1.0) for s in stops)
+    return wear + pits
 
 
 def candidate_plans(total_laps: int):
@@ -82,7 +72,7 @@ def candidate_plans(total_laps: int):
     for a, b in combinations(range(MIN_STINT, last + 1), 2):
         if b - a >= MIN_STINT:
             yield (a, b)
-    for a, b, c in combinations(range(MIN_STINT, last + 1, THREE_STOP_STEP), 3):
+    for a, b, c in combinations(range(MIN_STINT, last + 1), 3):
         if b - a >= MIN_STINT and c - b >= MIN_STINT:
             yield (a, b, c)
 
@@ -107,8 +97,8 @@ def analyse_race(race_id: int) -> Optional[dict]:
     track_temp = float(info["track_temp"]) if pd.notna(info["track_temp"]) else None
     sc_laps = set(neutralised_laps(laps)["lap"].astype(int))
 
-    table = LapCostTable(model, total_laps, int(info["circuitId"]), compound, track_temp)
-    scored = [(plan_cost(table, plan, pit_loss, sc_laps), plan) for plan in candidate_plans(total_laps)]
+    curve = WearCurve(model, total_laps, int(info["circuitId"]), compound, track_temp)
+    scored = [(plan_cost(curve, plan, total_laps, pit_loss, sc_laps), plan) for plan in candidate_plans(total_laps)]
     best_cost, best_plan = min(scored)
 
     by_stops: dict[int, tuple[float, tuple]] = {}
@@ -123,7 +113,7 @@ def analyse_race(race_id: int) -> Optional[dict]:
         stops = actual_stops(group, total_laps)
         if not stops:
             continue
-        cost = plan_cost(table, stops, pit_loss, sc_laps)
+        cost = plan_cost(curve, stops, total_laps, pit_loss, sc_laps)
         drivers.append({
             "driverId": int(driver_id),
             "code": code,
@@ -146,6 +136,6 @@ def analyse_race(race_id: int) -> Optional[dict]:
         ],
         "drivers": drivers,
         "best_strategist": drivers[0] if drivers else None,
-        "degradation_curve": table.curve(total_laps // 2, min(CURVE_LAPS, total_laps)),
+        "degradation_curve": curve.points(min(CURVE_LAPS, total_laps)),
         "model": degradation.load_metrics(),
     }
