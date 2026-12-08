@@ -638,10 +638,14 @@ has new input data. Each artifact's inputs are fingerprinted, so unchanged data
 skips training.
 
 ```bash
-python scripts/refresh.py               # current season
-python scripts/refresh.py --no-import   # retrain on what is already in data/
-python scripts/refresh.py --force       # retrain everything, bypass the gate
+.venv/Scripts/python scripts/refresh.py               # current season
+.venv/Scripts/python scripts/refresh.py --no-import   # retrain on what is already in data/
+.venv/Scripts/python scripts/refresh.py --force       # retrain everything, bypass the gate
 ```
+
+Run it with the app's own environment: a model pickled by one scikit-learn
+version often cannot be loaded by another, so the script stops if the installed
+scikit-learn differs from the `requirements.txt` pin (`--any-sklearn` overrides).
 
 Every artifact is recorded in `data/models/manifest.json`: training time, git
 SHA, Python and scikit-learn versions, data fingerprint, and holdout error next

@@ -60,6 +60,16 @@ def _git_sha() -> Optional[str]:
         return None
 
 
+def pinned_sklearn(requirements: Path = ROOT / "requirements.txt") -> Optional[str]:
+    """The scikit-learn version pinned in requirements.txt, if any."""
+    if not requirements.is_file():
+        return None
+    for line in requirements.read_text(encoding="utf-8").splitlines():
+        if line.lower().startswith("scikit-learn=="):
+            return line.split("==", 1)[1].split()[0]
+    return None
+
+
 def _versions() -> dict:
     import sklearn
     return {"python": platform.python_version(), "sklearn": sklearn.__version__}

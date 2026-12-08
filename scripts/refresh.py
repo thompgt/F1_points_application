@@ -146,7 +146,19 @@ def main(argv=None) -> int:
     parser.add_argument("--no-tyres", action="store_true", help="skip the lap-by-lap tyre ingest")
     parser.add_argument("--fastf1", action="store_true", help="ingest tyre laps from FastF1 instead of Ergast")
     parser.add_argument("--force", action="store_true", help="retrain everything and bypass the promotion gate")
+    parser.add_argument("--any-sklearn", action="store_true",
+                        help="train even if scikit-learn differs from the requirements.txt pin")
     args = parser.parse_args(argv)
+
+    # A model pickled by one scikit-learn version often cannot be loaded by
+    # another, so train with exactly the version the app runs with.
+    import sklearn
+    pinned = registry.pinned_sklearn()
+    if pinned and sklearn.__version__ != pinned and not args.any_sklearn:
+        print(f"scikit-learn {sklearn.__version__} is installed here, but the app pins {pinned}: "
+              f"the app could not load these models. Run with the project's environment "
+              f"(e.g. .venv/Scripts/python scripts/refresh.py), or pass --any-sklearn.")
+        return 2
 
     if not args.no_import and not import_season(args.season):
         return 1
