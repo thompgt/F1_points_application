@@ -32,10 +32,10 @@ function gainsChart(results) {
         height: Math.max(260, rows.length * 26 + 60),
         paper_bgcolor: 'rgba(0,0,0,0)',
         plot_bgcolor: 'rgba(0,0,0,0)',
-        font: { family: 'Inter, sans-serif', color: '#C4C8CF', size: 12 },
+        font: { family: 'Titillium Web, sans-serif', color: '#C4C8CF', size: 12 },
         margin: { t: 8, r: 16, b: 40, l: 100 },
         xaxis: { gridcolor: '#22252B', zerolinecolor: '#9CA3AF', tickfont: { family: 'JetBrains Mono, monospace', color: '#9CA3AF' }, title: { text: 'Places gained', font: { color: '#9CA3AF' } } },
-        yaxis: { tickfont: { family: 'Barlow Condensed, sans-serif', size: 14, color: '#FFFFFF' }, automargin: true },
+        yaxis: { tickfont: { family: 'Saira Condensed, sans-serif', size: 14, color: '#FFFFFF' }, automargin: true },
         bargap: 0.35,
     }, { displaylogo: false, responsive: true });
     return rows.reduce((best, r) => (r.gained > best.gained ? r : best), rows[0]);

@@ -9,7 +9,7 @@ const state = { system: params.get('system') || 'official', data: null, logs: ne
 const PLOT_LAYOUT = {
     paper_bgcolor: 'rgba(0,0,0,0)',
     plot_bgcolor: 'rgba(0,0,0,0)',
-    font: { family: 'Inter, sans-serif', color: '#C4C8CF', size: 12 },
+    font: { family: 'Titillium Web, sans-serif', color: '#C4C8CF', size: 12 },
     margin: { t: 8, r: 16, b: 40, l: 48 },
     xaxis: { gridcolor: '#22252B', tickfont: { family: 'JetBrains Mono, monospace', color: '#9CA3AF' } },
     yaxis: { gridcolor: '#22252B', zerolinecolor: '#33373F', tickfont: { family: 'JetBrains Mono, monospace', color: '#9CA3AF' } },

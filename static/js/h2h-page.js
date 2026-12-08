@@ -35,7 +35,7 @@ function radar(one, two) {
     Plotly.react('h2hRadarChart', [trace(one, COLORS[0]), trace(two, COLORS[1])], {
         height: 360,
         paper_bgcolor: 'rgba(0,0,0,0)',
-        font: { family: 'Inter, sans-serif', color: '#C4C8CF', size: 12 },
+        font: { family: 'Titillium Web, sans-serif', color: '#C4C8CF', size: 12 },
         margin: { t: 24, r: 48, b: 24, l: 48 },
         legend: { orientation: 'h', x: 0, y: -0.08 },
         polar: {
