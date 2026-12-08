@@ -161,6 +161,10 @@ def points_system_label(points_system: Optional[Sequence[float]]) -> str:
     "Custom" purely because it was not the same Python object as the default.
     Trailing zeros are ignored, so an eleven-element array whose eleventh entry
     is 0 is still recognised as the ten-element system it is equivalent to.
+
+    A posted array is scored on positions alone, so it can only be named after a
+    system that is nothing but positions: 25-18-15... is "Modern (2010-2018)",
+    never the fastest-lap variant whose extra point the array doesn't carry.
     """
     if points_system is None:
         return NAMED_POINTS_SYSTEMS["modern"]["name"]
@@ -170,7 +174,8 @@ def points_system_label(points_system: Optional[Sequence[float]]) -> str:
         trimmed.pop()
 
     for entry in NAMED_POINTS_SYSTEMS.values():
-        if trimmed == list(entry["points"]):
+        positions_only = entry["rules"] == ScoringRules(points=tuple(entry["points"]))
+        if positions_only and trimmed == list(entry["points"]):
             return entry["name"]
     return "Custom"
 
