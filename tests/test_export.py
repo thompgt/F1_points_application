@@ -43,7 +43,7 @@ def test_standings_export_is_a_csv_download():
     assert resp.headers["content-type"].startswith("text/csv")
     assert 'filename="standings_2021_custom.csv"' in resp.headers["content-disposition"]
     rows = _rows(resp.text)
-    assert rows[0]["position"] == "1" and "surname" in rows[0]
+    assert rows[0]["Position"] == "1" and "surname" in rows[0]
 
 
 @pytest.mark.needs_data

@@ -72,9 +72,8 @@ async def export_standings(
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.errors(include_url=False, include_context=False))
     result = await calculate_standings_api(request)
-    rows = [{"position": i + 1, **row} for i, row in enumerate(result["standings"])]
     suffix = "" if request.points_system is None else "_custom"
-    return csv_response(rows, f"standings_{season}{suffix}.csv")
+    return csv_response(result["standings"], f"standings_{season}{suffix}.csv")
 
 
 @router.get("/api/export/race/{race_id}.csv")
