@@ -59,7 +59,7 @@ function driverChip(d, rescored) {
 // A count with a thin bar under it: its share of the season's races.
 function haul(value, races, led) {
     const share = races ? Math.min(1, value / races) : 0;
-    return `<td class="num haul${led ? ' led' : ''}" title="${value} of ${races} races">
+    return `<td class="num haul${led ? ' led' : ''}" title="${value} in ${races} races">
         <span>${value}</span><span class="haul-bar"><span style="width:${(share * 100).toFixed(1)}%"></span></span>
     </td>`;
 }
