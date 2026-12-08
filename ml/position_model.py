@@ -119,19 +119,19 @@ def save(model, metrics: dict) -> None:
     METRICS_PATH.write_text(json.dumps(metrics, indent=2))
 
 
-_model = registry.Artifact(lambda: MODEL_PATH, joblib.load)
+_live = registry.Artifact(lambda: MODEL_PATH, joblib.load)
 _cache: dict = {}
 
 
 def _artifacts():
     """Model, metrics and feature frame; all three reload together after a retrain."""
-    model = _model.get()
+    model = _live.get()
     if model is None:
         return None, None, None
-    if _cache.get("version") != _model.version:
+    if _cache.get("version") != _live.version:
         _cache["metrics"] = json.loads(METRICS_PATH.read_text()) if METRICS_PATH.is_file() else None
         _cache["frame"] = build_frame(*_load())
-        _cache["version"] = _model.version
+        _cache["version"] = _live.version
     return model, _cache["metrics"], _cache["frame"]
 
 
