@@ -449,8 +449,9 @@ def test_a_garbage_forwarded_value_does_not_mint_a_bucket():
 
 def test_unparseable_trusted_proxy_entries_are_dropped_not_trusted():
     limiter = _limiter('not-a-network, 10.0.0.0/8')
-    assert limiter._peer_is_trusted_proxy('10.1.2.3') is True
-    assert limiter._peer_is_trusted_proxy('203.0.113.9') is False
+    from middleware import _is_trusted
+    assert _is_trusted('10.1.2.3', limiter.trusted_proxies) is True
+    assert _is_trusted('203.0.113.9', limiter.trusted_proxies) is False
 
 
 def test_standings_carry_the_real_result_alongside_the_recalculated_one():

@@ -118,11 +118,11 @@ def record_data_load(hit: bool, duration_seconds: Optional[float] = None) -> Non
 
 rate_limit_rejections_total = Counter(
     "f1_rate_limit_rejections_total",
-    "Requests rejected with 429 by RateLimitMiddleware, by which limit tripped.",
-    labelnames=("limit",),  # burst | per_minute | per_hour
+    "Requests rejected with 429 by a rate limiter, by which limit tripped.",
+    labelnames=("limit",),  # burst | per_minute | per_hour | ai_per_minute | ai_per_day | ai_global_per_day
 )
 
-for _limit in ("burst", "per_minute", "per_hour"):
+for _limit in ("burst", "per_minute", "per_hour", "ai_per_minute", "ai_per_day", "ai_global_per_day"):
     rate_limit_rejections_total.labels(limit=_limit)
 
 errors_total = Counter(

@@ -1,7 +1,7 @@
 // The strategist drawer: a chat with the FastMCP-backed /api/chat endpoint.
 // Loaded on every page from base.html.
 
-import { $, esc } from './ui.js';
+import { $, esc, postJSON } from './ui.js';
 
 const STARTERS = [
     'Who wins 1988 under modern points?',
@@ -86,12 +86,9 @@ async function send(message) {
     const sendBtn = $('#chatSend');
     sendBtn.disabled = true;
     try {
-        const resp = await fetch('/api/chat', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message: text, history }),
-        });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        // postJSON throws with the server's message, e.g. the AI rate limit's
+        // "please wait a moment" instead of a bare "HTTP 429".
+        const resp = await postJSON('/api/chat', { message: text, history });
         const data = await resp.json();
         typing.remove();
         const tool = data.tool_called ? `<div class="tool-used">Used ${esc(data.tool_called)}</div>` : '';

@@ -8,12 +8,13 @@ from fastapi import APIRouter, Depends
 from validators import ChatRequest
 import mcp_server
 from cloud_llm import CloudLLMService
+from ai_rate_limit import ai_rate_limit
 from dependencies import get_cloud_llm_service
 
 router = APIRouter(tags=["AI Chat & LLM"])
 
 
-@router.post("/api/chat")
+@router.post("/api/chat", dependencies=[Depends(ai_rate_limit)])
 async def chat_assistant_endpoint(
     request: ChatRequest,
     llm: CloudLLMService = Depends(get_cloud_llm_service),

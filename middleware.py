@@ -235,6 +235,46 @@ def _parse_trusted_proxies(raw: Optional[str]):
     return networks
 
 
+def _is_trusted(host: str, trusted_proxies) -> bool:
+    if not trusted_proxies:
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return any(address in network for network in trusted_proxies)
+
+
+def resolve_client_id(request: Request, trusted_proxies) -> str:
+    """Identify the client, trusting X-Forwarded-For only behind a known proxy.
+
+    The header used to be honoured unconditionally, which makes the limiter
+    decorative: any client sends a fresh value and gets a fresh bucket, so
+    the thing meant to cap request rates could be stepped around with one
+    header. Worse, a spoofed value is also the dictionary key, so an attacker
+    could grow the two defaultdicts without bound.
+
+    X-Forwarded-For is appended to by each hop, so the right-hand entries are
+    the ones added by infrastructure you control. Walk it from the right,
+    discard entries contributed by trusted proxies, and the first thing left
+    is the furthest hop this deployment can actually vouch for. With no
+    TRUSTED_PROXIES configured, nothing is trusted and only the real peer
+    address is used.
+    """
+    peer = request.client.host if request.client else "unknown"
+    if not _is_trusted(peer, trusted_proxies):
+        return peer
+
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    for candidate in reversed([entry.strip() for entry in forwarded.split(",") if entry.strip()]):
+        if not _is_trusted(candidate, trusted_proxies):
+            return candidate
+
+    # Every hop in the chain was a trusted proxy, so there is no client
+    # address to attribute this to beyond the proxy itself.
+    return peer
+
+
 class RateLimitMiddleware(BaseHTTPMiddleware):
     """
     Simple in-memory rate limiting middleware.
@@ -267,43 +307,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self.minute_requests: dict = defaultdict(list)
         self.hour_requests: dict = defaultdict(list)
 
-    def _peer_is_trusted_proxy(self, host: str) -> bool:
-        if not self.trusted_proxies:
-            return False
-        try:
-            address = ipaddress.ip_address(host)
-        except ValueError:
-            return False
-        return any(address in network for network in self.trusted_proxies)
-
     def _get_client_id(self, request: Request) -> str:
-        """Identify the client, trusting X-Forwarded-For only behind a known proxy.
-
-        The header used to be honoured unconditionally, which makes the limiter
-        decorative: any client sends a fresh value and gets a fresh bucket, so
-        the thing meant to cap request rates could be stepped around with one
-        header. Worse, a spoofed value is also the dictionary key, so an attacker
-        could grow the two defaultdicts without bound.
-
-        X-Forwarded-For is appended to by each hop, so the right-hand entries are
-        the ones added by infrastructure you control. Walk it from the right,
-        discard entries contributed by trusted proxies, and the first thing left
-        is the furthest hop this deployment can actually vouch for. With no
-        TRUSTED_PROXIES configured, nothing is trusted and only the real peer
-        address is used.
-        """
-        peer = request.client.host if request.client else "unknown"
-        if not self._peer_is_trusted_proxy(peer):
-            return peer
-
-        forwarded = request.headers.get("X-Forwarded-For", "")
-        for candidate in reversed([entry.strip() for entry in forwarded.split(",") if entry.strip()]):
-            if not self._peer_is_trusted_proxy(candidate):
-                return candidate
-
-        # Every hop in the chain was a trusted proxy, so there is no client
-        # address to attribute this to beyond the proxy itself.
-        return peer
+        return resolve_client_id(request, self.trusted_proxies)
 
     def _cleanup_old_requests(self, client_id: str, current_time: float):
         """Remove expired request timestamps."""
