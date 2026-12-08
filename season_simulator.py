@@ -22,6 +22,9 @@ import json
 
 from metrics import ollama_calls_total, ollama_request_duration_seconds
 import cloud_llm
+from middleware import get_logger
+
+logger = get_logger("season_simulator")
 
 # Initialize ChromaDB client
 chroma_client = chromadb.Client()
@@ -73,7 +76,7 @@ class SeasonSimulator:
             
             return None
         except Exception as e:
-            print(f"Error fetching Wikipedia data: {e}")
+            logger.exception(f"Error fetching Wikipedia data: {e}")
             return None
     
     def query_season_context(self, season_year: int, query: str = "") -> str:
@@ -95,7 +98,7 @@ class SeasonSimulator:
             
             return f"Limited information available for {season_year} F1 season."
         except Exception as e:
-            print(f"Error querying season context: {e}")
+            logger.exception(f"Error querying season context: {e}")
             return f"Error retrieving context for {season_year} season."
     
     def _season_exists(self, season_year: int) -> bool:
@@ -181,7 +184,7 @@ class SeasonSimulator:
 
             return image_urls[:max_images]
         except Exception as e:
-            print(f"Error scraping images: {e}")
+            logger.exception(f"Error scraping images: {e}")
             return []
     
     def download_image(self, url: str) -> Optional[Image.Image]:
@@ -192,7 +195,7 @@ class SeasonSimulator:
                 return Image.open(io.BytesIO(response.content))
             return None
         except Exception as e:
-            print(f"Error downloading image: {e}")
+            logger.exception(f"Error downloading image: {e}")
             return None
     
     def generate_season_summary(self,
@@ -255,7 +258,7 @@ Write in an engaging, informative style suitable for a professional report."""
             finally:
                 ollama_request_duration_seconds.observe(time.perf_counter() - started)
         except Exception as e:
-            print(f"Error generating summary: {e}")
+            logger.exception(f"Error generating summary: {e}")
             return f"Error generating AI summary. Basic info: {season_year} F1 season with {len(standings_data['standings'])} drivers."
     
     def create_pdf_report(self,
@@ -364,7 +367,7 @@ Write in an engaging, informative style suitable for a professional report."""
                     story.append(img)
                     story.append(Spacer(1, 0.2*inch))
                 except Exception as e:
-                    print(f"Error adding cumulative chart: {e}")
+                    logger.exception(f"Error adding cumulative chart: {e}")
             
             if chart_json_strings.get('distribution_chart'):
                 try:
@@ -375,7 +378,7 @@ Write in an engaging, informative style suitable for a professional report."""
                     story.append(img)
                     story.append(Spacer(1, 0.2*inch))
                 except Exception as e:
-                    print(f"Error adding distribution chart: {e}")
+                    logger.exception(f"Error adding distribution chart: {e}")
             
             story.append(PageBreak())
             
@@ -403,7 +406,7 @@ Write in an engaging, informative style suitable for a professional report."""
             return True
             
         except Exception as e:
-            print(f"Error creating PDF: {e}")
+            logger.exception(f"Error creating PDF: {e}")
             return False
 
 
@@ -437,11 +440,11 @@ def simulate_season(season_year: int,
         simulator = SeasonSimulator(ollama_base_url, ollama_model)
         
         # Fetch Wikipedia context
-        print(f"Fetching Wikipedia data for {season_year}...")
+        logger.info(f"Fetching Wikipedia data for {season_year}...")
         wikipedia_context = simulator.query_season_context(season_year)
         
         # Generate AI summary
-        print("Generating AI summary with Ollama...")
+        logger.info("Generating AI summary with Ollama...")
         ai_summary = simulator.generate_season_summary(
             season_year, 
             standings_data, 
@@ -450,11 +453,11 @@ def simulate_season(season_year: int,
         )
         
         # Scrape images
-        print("Scraping season images...")
+        logger.info("Scraping season images...")
         image_urls = simulator.scrape_season_images(season_year, max_images=3)
         
         # Generate PDF
-        print("Creating PDF report...")
+        logger.info("Creating PDF report...")
         output_filename = f"F1_Season_{season_year}_{points_system_name.replace(' ', '_')}.pdf"
         output_path = os.path.join(output_dir, output_filename)
         
@@ -469,11 +472,11 @@ def simulate_season(season_year: int,
         )
         
         if success:
-            print(f"PDF generated successfully: {output_path}")
+            logger.info(f"PDF generated successfully: {output_path}")
             return output_path
         else:
             return None
             
     except Exception as e:
-        print(f"Error in simulate_season: {e}")
+        logger.exception(f"Error in simulate_season: {e}")
         return None

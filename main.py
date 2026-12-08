@@ -12,6 +12,7 @@ from prometheus_fastapi_instrumentator import Instrumentator
 
 from db import init_db
 from health import router as health_router
+from log_config import configure_logging
 from middleware import add_middleware_stack, get_logger
 from routers import (
     chat_router,
@@ -96,6 +97,9 @@ try:
     logger.info("FastMCP SSE server mounted at /mcp (SSE: /mcp/sse, messages: /mcp/messages)")
 except Exception as mcp_err:
     logger.warning(f"Could not mount FastMCP SSE app: {mcp_err}")
+
+# fastmcp installs its own log handler when imported; route it back through ours.
+configure_logging()
 
 if __name__ == "__main__":
     import uvicorn

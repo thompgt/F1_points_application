@@ -10,7 +10,9 @@ import mcp_server
 from cloud_llm import CloudLLMService
 from ai_rate_limit import ai_rate_limit
 from dependencies import get_cloud_llm_service
+from middleware import get_logger
 
+logger = get_logger("chat")
 router = APIRouter(tags=["AI Chat & LLM"])
 
 
@@ -180,10 +182,20 @@ async def chat_assistant_endpoint(
                 system_instruction="You are an expert Formula 1 racing analyst.",
                 timeout=4.5
             )
+            logger.info("AI commentary call", extra={
+                "tool": tool_called,
+                "provider": llm_res.get("provider"),
+                "model": llm_res.get("model"),
+                "latency_s": llm_res.get("latency_seconds"),
+                "success": bool(llm_res.get("success")),
+                "error": llm_res.get("error"),
+            })
             if llm_res.get("success") and llm_res.get("text"):
                 reply = llm_res["text"]
         except Exception:
-            pass
+            # The tool's own answer is still a good reply; just say why the
+            # commentary is missing.
+            logger.exception("AI commentary call failed", extra={"tool": tool_called})
 
     suggestions = [
         "🏆 Who wins 2008 with modern points?",
