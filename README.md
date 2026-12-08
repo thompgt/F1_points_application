@@ -4,12 +4,38 @@ Recalculate any Formula 1 season from 1950 onwards under a different points
 system — modern, historical, or fully custom — and see how the championship
 would have finished.
 
-![Python](https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white)
+## Tech stack
+
+![Python](https://img.shields.io/badge/Python_3.13-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)
+![Pydantic](https://img.shields.io/badge/Pydantic-E92063?style=for-the-badge&logo=pydantic&logoColor=white)
+![pandas](https://img.shields.io/badge/pandas-150458?style=for-the-badge&logo=pandas&logoColor=white)
 ![Plotly](https://img.shields.io/badge/Plotly-3F4F75?style=for-the-badge&logo=plotly&logoColor=white)
+![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-D71F00?style=for-the-badge&logo=sqlalchemy&logoColor=white)
 ![MySQL](https://img.shields.io/badge/MySQL-4479A1?style=for-the-badge&logo=mysql&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-DC382D?style=for-the-badge&logo=redis&logoColor=white)
+![BigQuery](https://img.shields.io/badge/BigQuery-669DF6?style=for-the-badge&logo=googlebigquery&logoColor=white)
+![Google Cloud](https://img.shields.io/badge/Google_Cloud-4285F4?style=for-the-badge&logo=googlecloud&logoColor=white)
 ![Ollama](https://img.shields.io/badge/Ollama-000000?style=for-the-badge&logo=ollama&logoColor=white)
+![Gemini](https://img.shields.io/badge/Gemini-8E75B2?style=for-the-badge&logo=googlegemini&logoColor=white)
+![Prometheus](https://img.shields.io/badge/Prometheus-E6522C?style=for-the-badge&logo=prometheus&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)
+
+| Layer | Tools |
+|---|---|
+| Environment & packaging | **Python 3.13**, pip + **pip-tools** (`requirements.in` → fully pinned `requirements.txt`), python-dotenv |
+| Data sources | Kaggle mirror of the **Ergast** database (1950–2024), **Jolpica** API for 2025 onwards (`scripts/import_jolpica.py`), optional **fastf1** qualifying telemetry |
+| Storage | Seed CSVs → **MySQL 8** or **PostgreSQL** via **SQLAlchemy 2**, SQLite for local caches, **Google BigQuery** as an alternative warehouse, CSV fallback so the app always boots |
+| Scoring & stats | **pandas**: points systems with FIA countback, per-season driver and constructor stats cached per (system, season) with data fingerprints |
+| Caching | **Redis** or database-backed head-to-head cache, in-process `lru_cache` over the loaded frames |
+| Serving | **FastAPI** + **Pydantic v2** (OpenAPI docs), uvicorn, server-rendered **Jinja2** pages with plain ES-module JavaScript and **Plotly.js** (no JS build step) |
+| AI | **Ollama** (`llama3.1:8b`) season reports with **ChromaDB** retrieval over Wikipedia, **Gemini** / Vertex AI / OpenAI chat assistant, **MCP** server over SSE for AI clients |
+| Reports | **ReportLab** PDFs with Kaleido-rendered charts, BeautifulSoup scraping, **Google Cloud Storage** for persisted exports |
+| Observability | **Prometheus** metrics (`/metrics`), health / readiness / liveness probes, structured request logging and rate limiting |
+| Quality | **ruff**, **pytest** (API, scoring and stats suites), `scripts/fetch_data.py --check` data validation |
+| Delivery | **Docker**, Docker Compose (MySQL, Ollama), **Google Cloud Run**, **GitHub Actions** (scheduled dependency audit and test run) |
 
 ---
 
@@ -154,6 +180,7 @@ F1_points_application/
 ├── scoring.py                   # Points rules, named systems, countback standings
 ├── driver_stats.py              # Per-season driver stats, teammate battles, records, streaks
 ├── driver_stats_store.py        # Per-(system, season) stats cache in the app database
+├── constructor_stats.py         # Per-season constructor stats, line-ups, records
 ├── db.py                        # SQLAlchemy engine/session + cache & race ORM models
 ├── gcs_storage.py               # Google Cloud Storage client: signed URLs, caching & persistence
 ├── health.py                    # /health, /ready, /live, /health/detailed probes
@@ -188,14 +215,15 @@ F1_points_application/
 
 ### Datasets
 
-Six CSVs are tracked in git and are all the app needs: `results`, `races`,
-`drivers`, `seasons`, `constructors`, `driver_standings`. They are the seed data
-for `scripts/seed_mysql.py` and the fallback `load_data()` uses whenever the
-database is unreachable, so a fresh clone runs without any download step.
+Seven CSVs are tracked in git and are all the app needs: `results`, `races`,
+`drivers`, `seasons`, `constructors`, `driver_standings`, and
+`constructor_standings` (read only by the Constructors section). They are the
+seed data for `scripts/seed_mysql.py` and the fallback the loaders use whenever
+the database is unreachable, so a fresh clone runs without any download step.
 
-Four more used to be tracked and no longer are, because nothing in the codebase
-reads them — `lap_times.csv` (18 MB), `constructor_results.csv`,
-`constructor_standings.csv`, `circuits.csv` — along with `adjusted_results.csv`,
+Three more used to be tracked and no longer are, because nothing in the codebase
+reads them — `lap_times.csv` (18 MB), `constructor_results.csv`, `circuits.csv` —
+along with `adjusted_results.csv`,
 which is *output* from `adjusted_points.py` rather than input, and `database.db`.
 
 ```bash
@@ -211,7 +239,7 @@ database](https://www.kaggle.com/datasets/rohanrao/formula-1-world-championship-
 Ergast itself was retired at the end of 2024. Seasons from 2025 come from
 [Jolpica](https://github.com/jolpica/jolpica-f1), the community continuation of
 the Ergast API: `scripts/import_jolpica.py` pulls races, results and per-round
-driver standings, maps Jolpica's driver and constructor refs onto the existing
+driver and constructor standings, maps Jolpica's driver and constructor refs onto the existing
 numeric ids, and appends rows in the same format. Re-run it during a season to
 pick up new rounds — the requested seasons are rebuilt with their raceIds kept.
 It writes the CSVs only, so re-seed the database (`scripts/seed_mysql.py --force`,
@@ -236,6 +264,7 @@ what every endpoint reads. Indexed columns are marked `[idx]`.
 | `constructors` | `constructorId`, `constructorRef`, `name`, `nationality` | `constructorId` |
 | `seasons` | `year`, `url` | `year` |
 | `driver_standings` | `driverStandingsId`, `raceId`, `driverId`, `points`, `position`, `wins` | `driverStandingsId`, `raceId`, `driverId` |
+| `constructor_standings` | `constructorStandingsId`, `raceId`, `constructorId`, `points`, `position`, `positionText`, `wins` | `constructorStandingsId`, `raceId`, `constructorId` |
 
 **Application tables** — SQLAlchemy ORM models in `db.py`, created by `init_db()`
 at startup:
@@ -286,7 +315,9 @@ out of the configured database with `pd.read_sql_table`, and is wrapped in
 `lru_cache(maxsize=1)` so the frames are loaded once per process. If any table
 is missing or empty the loader raises, the exception is caught, a warning is
 logged, and the same six frames are read from the seed CSVs instead — the app
-always boots.
+always boots. `load_constructor_standings()` reads `constructor_standings` the
+same way but on its own, so a database seeded before that table existed still
+serves everything else from SQL.
 
 **2. Re-scoring.** `scoring.adjust_points(results_df, rules, races=...)` copies
 the results frame and awards the *i*-th value of the chosen scale to entrants
@@ -342,7 +373,24 @@ everything else is read back as it was. A full build of every season under every
 system takes about 7 seconds; `python scripts/build_driver_stats.py` does it
 ahead of time.
 
-**8. AI season report.** `POST /api/simulate-season` repeats steps 2–5, then
+**8. Constructors.** `/constructors` is the team counterpart of the Drivers page:
+all-time and single-season leaderboards (titles, wins, poles, podiums, one-twos,
+points, win rates, title margins) and a grid of every team that raced.
+`/constructors/{constructorRef}` is a team's history: a season table, newest
+first, with the constructors' championship position as a medal badge, points,
+the line-up (the two drivers with the most starts, the higher championship
+finisher first, each with their own drivers' championship position, ★ for a
+champion), and wins / poles / podiums with a bar for their share of the season's
+races; each year opens into every car's grid and result per race. Charts and a
+table of everyone who drove for the team (with the titles they won in its car)
+follow. Official points and positions come from the final-round
+`constructor_standings`, so the championship starts in 1958 and keeps the
+best-car-only scoring before 1979 and exclusions such as McLaren's in 2007; a
+rescoring counts every car's points in every season from 1950.
+`constructor_stats.py` computes all seasons in one pass (well under a second per
+points system) and the router caches the result per loaded dataset.
+
+**9. AI season report.** `POST /api/simulate-season` repeats steps 2–5, then
 hands the standings and chart JSON to `season_simulator.py`, which fetches the
 season's Wikipedia page, stores it in the ChromaDB `f1_seasons` collection,
 queries it for relevant context, scrapes up to five season images, prompts
@@ -350,7 +398,7 @@ queries it for relevant context, scrapes up to five season images, prompts
 (summary, standings table, rasterised charts, images) written to `exports/` and
 streamed back as a file download. Expect roughly 30–60 seconds.
 
-**9. Cross-cutting.** Every request passes through the middleware stack (error
+**10. Cross-cutting.** Every request passes through the middleware stack (error
 handling → logging → rate limiting → security headers), and per-route metrics
 are recorded for the Prometheus scrape at `/metrics`.
 
@@ -531,6 +579,8 @@ to verify that the application boots cleanly.
    requires a reachable Ollama server).
 5. Open **Drivers** for all-time records under any points system, and click a
    name for that driver's career page.
+6. Open **Constructors** for team records, and click a team for its season-by-season
+   history with line-ups.
 
 ### API endpoints
 
@@ -541,6 +591,8 @@ to verify that the application boots cleanly.
 | `GET` | `/race-detail` | Race detail page |
 | `GET` | `/drivers` | All-time records page |
 | `GET` | `/drivers/{ref}` | Driver career page |
+| `GET` | `/constructors` | Constructor records page |
+| `GET` | `/constructors/{ref}` | Constructor history page |
 | `GET` | `/api/seasons` | All available seasons |
 | `GET` | `/api/points-systems` | Predefined points systems |
 | `POST` | `/api/calculate-standings` | Recalculated standings next to the real result (points, position, wins, podiums, team colour), race winners and charts for a season |
@@ -554,6 +606,10 @@ to verify that the application boots cleanly.
 | `GET` | `/api/driver/{ref}?system=` | Career profile: season rows, totals, teammates, rivals |
 | `GET` | `/api/driver/{ref}/season/{year}` | One driver's race log for a season, with the teammate's result |
 | `GET` | `/api/driver/{ref}/versus/{other}` | Career head-to-head against any driver |
+| `GET` | `/api/constructor-records?system=` | All-time constructor leaderboards |
+| `GET` | `/api/constructors` | Every team that raced: years, races, colour |
+| `GET` | `/api/constructor/{ref}?system=` | Team history: season rows with line-ups, totals, every driver |
+| `GET` | `/api/constructor/{ref}/season/{year}` | Every car's grid and result per race for one season |
 | `POST` | `/api/simulate-season` | AI season report, returned as a PDF |
 | `GET` | `/health`, `/ready`, `/live`, `/health/detailed` | Health and readiness probes |
 | `GET` | `/metrics` | Prometheus exposition |
