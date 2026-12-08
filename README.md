@@ -240,8 +240,8 @@ Seven CSVs are all the app needs: `results`, `races`, `drivers`, `seasons`,
 `constructors`, `driver_standings`, and `constructor_standings` (read only by
 the Constructors section). They are the seed data for `scripts/seed_mysql.py`
 and the fallback the loaders use whenever the database is unreachable.
-`lap_times.csv` (18 MB), `constructor_results.csv` and `circuits.csv` are
-optional; `adjusted_results.csv` is *output* from `adjusted_points.py`.
+`lap_times.csv` (18 MB), `constructor_results.csv`, `circuits.csv` and
+`qualifying.csv` are optional; `adjusted_results.csv` is *output* from `adjusted_points.py`.
 
 ```bash
 python scripts/fetch_data.py                     # what's present, what isn't
@@ -249,6 +249,7 @@ python scripts/fetch_data.py --check             # exit 1 if a required CSV is b
 python scripts/fetch_data.py --fetch-optional    # pull the bulk CSVs from Kaggle
 python scripts/fetch_data.py --regenerate-adjusted
 python scripts/import_jolpica.py                 # add 2025 to the current season from Jolpica
+python scripts/import_qualifying.py              # Q1/Q2/Q3 times, 1994 to now, from Jolpica
 ```
 
 Upstream for 1950–2024 is the [Kaggle mirror of the Ergast
@@ -261,6 +262,15 @@ numeric ids, and appends rows in the same format. Re-run it during a season to
 pick up new rounds — the requested seasons are rebuilt with their raceIds kept.
 It writes the CSVs only, so re-seed the database (`scripts/seed_mysql.py --force`,
 `scripts/seed_bigquery.py`) if the app reads from one.
+
+`scripts/import_qualifying.py` writes `qualifying.csv` in the Ergast layout
+(`qualifyId,raceId,driverId,constructorId,number,position,q1,q2,q3`, times as
+text such as `1:29.708`). Jolpica has qualifying from 1994; before 2006 there
+was a single session, stored as `q1`. It keys rows onto the ids already in
+`races.csv`, `drivers.csv` and `constructors.csv`, so import a new season with
+`import_jolpica.py` first; `scripts/refresh.py` runs both in that order. The
+app does not read this file yet: it is there for a real qualifying gap in
+head-to-head and as a position-model feature.
 
 > **Note on repository size.** These files were untracked going forward with
 > `git rm --cached`; **they are still present in the git history**, so a full
