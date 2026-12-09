@@ -12,7 +12,7 @@ from middleware import get_logger
 
 # Imported here, at startup, not inside the handlers: two first requests importing
 # scikit-learn at once in worker threads can see it half-initialised and fail.
-from ml import degradation, position_model, strategy, tyre_store  # noqa: E402,F401
+from ml import degradation, outcome_model, position_model, strategy, tyre_store  # noqa: E402,F401
 
 logger = get_logger("f1_calculator.race_ml")
 router = APIRouter(tags=["Race ML"])
@@ -59,6 +59,17 @@ def race_prediction(race_id: int, data: Tuple[pd.DataFrame, ...] = Depends(get_f
         return _unavailable("The finishing-order prediction failed for this race.")
     if result is None:
         return _unavailable("No prediction for this race (train with python -m ml.position_model; 1990 onwards).")
+    # Calibrated win / podium / points chances, when that model is trained. A
+    # failure there must not take the finishing-order prediction down with it.
+    probabilities, outcome_metrics = {}, None
+    try:
+        frame = position_model._artifacts()[2]
+        outcomes = outcome_model.predict_race(race_id, frame) if frame is not None else None
+        if outcomes:
+            probabilities, outcome_metrics = outcomes["drivers"], outcomes["model"]
+    except Exception:
+        logger.exception("Outcome probabilities failed", extra={"raceId": race_id})
     names = _names(data[2])
-    drivers = [{**d, "name": names.get(d["driverId"], str(d["driverId"]))} for d in result["drivers"]]
-    return {"available": True, **result, "drivers": drivers}
+    drivers = [{**d, "name": names.get(d["driverId"], str(d["driverId"])), **probabilities.get(d["driverId"], {})}
+               for d in result["drivers"]]
+    return {"available": True, **result, "drivers": drivers, "outcome_model": outcome_metrics}

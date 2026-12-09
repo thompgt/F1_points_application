@@ -134,6 +134,16 @@ def refresh_position_model(force: bool) -> str:
                     position_model.MODEL_PATH, position_model.METRICS_PATH, fp, force)
 
 
+def refresh_outcome_model(force: bool) -> str:
+    from ml import outcome_model
+    fp = registry.fingerprint(_inputs(POSITION_INPUTS))
+    if not force and registry.is_current("outcomes", fp):
+        return "unchanged data, skipped"
+    model, metrics = outcome_model.train()
+    return _promote("outcomes", model, metrics, "brier_mean", "grid_baseline_brier_mean",
+                    outcome_model.MODEL_PATH, outcome_model.METRICS_PATH, fp, force)
+
+
 def refresh_rag(force: bool) -> str:
     from ml import race_rag
     fp = registry.fingerprint(_inputs(RAG_INPUTS))
@@ -185,6 +195,7 @@ def main(argv=None) -> int:
     print()
     failed = False
     for name, step in (("tyre model", refresh_tyre_model), ("position model", refresh_position_model),
+                       ("outcome odds", refresh_outcome_model),
                        ("race notes index", refresh_rag)):
         try:
             print(f"{name:<18} {step(args.force)}", flush=True)

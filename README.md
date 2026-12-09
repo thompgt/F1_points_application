@@ -658,6 +658,7 @@ Everything here runs locally from `data/` and writes into `data/` (never git).
 python scripts/ingest_fastf1.py --years 2018 2019 2020 2021 2022 2023 2024
 python -m ml.degradation       # tyre wear model  -> data/models/degradation.*
 python -m ml.position_model    # finishing order  -> data/models/position.*
+python -m ml.outcome_model     # win/podium/points odds -> data/models/outcomes.*
 python -m ml.race_rag          # race-notes index -> data/rag/index.joblib (after the two above)
 ```
 
@@ -684,6 +685,17 @@ python -m ml.race_rag          # race-notes index -> data/rag/index.joblib (afte
   places against 3.44 for "finish where you started"; without the qualifying
   features it was 3.41. The grid already says most of it. Shown as "Expected vs
   actual".
+- **Win, podium and points odds** (`ml/outcome_model.py`). One classifier per
+  outcome on the same features (points = a top-ten finish, as scored today).
+  Each race's scores are rescaled to its number of places (one winner, three
+  podium places), then calibrated with a sigmoid fitted on two seasons the
+  classifier never saw, and kept in order (win ≤ podium ≤ points). On the
+  held-out 2025–26 seasons the Brier score is 0.0806 against 0.0862 for the
+  historical odds of each grid slot; per outcome: win 0.0248 vs 0.0268, podium
+  0.0644 vs 0.0644 (no better than the grid), points 0.1524 vs 0.1674.
+  Calibration error is 1% (win), 2% (podium) and 3% (points). Isotonic
+  calibration was worse: two seasons hold too few winners for a step function.
+  Shown as the Win / Podium / Points columns of "Expected vs actual".
 - **Race-notes RAG** (`ml/race_rag.py`). One note per race and season written
   from the CSVs, retrieved with character n-gram TF-IDF (local, no embedding
   download) and answered by the configured LLM (Gemini, Vertex, OpenAI or
