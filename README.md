@@ -27,7 +27,7 @@ would have finished.
 |---|---|
 | Environment & packaging | **Python 3.13**, pip + **pip-tools** (`requirements.in` → fully pinned `requirements.txt`), python-dotenv |
 | Data sources | Kaggle mirror of the **Ergast** database (1950–2024), **Jolpica** API for 2025 onwards (`scripts/import_jolpica.py`), optional **fastf1** qualifying telemetry |
-| Storage | Seed CSVs → **MySQL 8** or **PostgreSQL** via **SQLAlchemy 2**, SQLite for local caches, **Google BigQuery** as an alternative warehouse, CSV fallback so the app always boots |
+| Storage | Seed CSVs → a versioned **DuckDB** lake (raw / staging / marts as Parquet) → **MySQL 8** or **PostgreSQL** via **SQLAlchemy 2**, SQLite for local caches, **Google BigQuery** as an alternative warehouse, CSV fallback so the app always boots |
 | Scoring & stats | **pandas**: points systems with FIA countback, per-season driver and constructor stats cached per (system, season) with data fingerprints |
 | Caching | **Redis** or database-backed head-to-head cache, in-process `lru_cache` over the loaded frames |
 | Serving | **FastAPI** + **Pydantic v2** (OpenAPI docs), uvicorn, server-rendered **Jinja2** pages with plain ES-module JavaScript and **Plotly.js** (no JS build step) |
@@ -277,6 +277,45 @@ features are left empty and the model still trains.
 > `git clone` still transfers roughly 24 MB of them. Removing them properly means
 > rewriting history, which would break every existing clone and fork, so it has
 > not been done. `git clone --depth 1` avoids the cost if you only want the code.
+
+### The data lake: raw, staging, marts in DuckDB
+
+`python -m lake.build` turns the CSVs in `data/` into three layers, each kept as
+Parquet under `data/lake/`, and loads them all into one DuckDB file,
+`data/warehouse.duckdb`. All of it stays local, like the CSVs.
+
+| Layer | Where | What |
+|---|---|---|
+| raw | `lake/raw/<table>/batch=<ts>/` | Every ingest of a CSV that changed, untouched: all text, `\N` kept, plus `_ingested_at`, `_source_file`, `_source_row`. DuckDB views `raw.<table>` read every batch. |
+| staging | `lake/staging/v=<version>/` | The latest batch, typed (`lake/schema.py`), `\N` as NULL, de-duplicated on each table's key. Same columns as the CSV, so the app reads it in place of the CSV. |
+| marts | `lake/marts/v=<version>/` | Built by `lake/sql/marts/*.sql`: `race_results` (results with race, driver, team and an FIA `classified` flag), `qualifying_laps` (one row per Q1/Q2/Q3 lap with rank and gap to the fastest), `driver_sessions` (every session two drivers can be compared in: QUALIFYING, Q1, Q2, Q3, GRID, RACE). |
+
+```bash
+python -m lake.build                  # ingest changed CSVs, rebuild, reload the warehouse
+python -m lake.build --list           # data versions on disk; * marks the current one
+python -m lake.build --rollback <id>  # make an earlier version current again
+```
+
+**Data versions.** A version id is a hash of the source CSVs' sha256 and the
+lake's own code (`lake/versioning.py`): the same data built by the same code
+always gets the same id, and a rebuild with nothing changed reuses it. Staging
+and marts are written once per version, `data/lake/versions.json` records each
+version's sources, row counts and git commit, and the newest five are kept. The
+current id is in `meta.data_version` in the warehouse, at `GET /api/data-version`,
+in the head-to-head cache keys (an answer from an older version is recomputed),
+and next to every trained model in `data/models/manifest.json`.
+`scripts/refresh.py` rebuilds the lake after each import, before retraining.
+
+The head-to-head (`/api/head-to-head`, `session_h2h` in the response) is built
+on `driver_sessions` (`h2h_sessions.py`): for each session it counts only the
+weekends where both drivers ran it, so a Q3 record never includes a weekend one
+of them missed Q3. In the race both must be classified. Qualifying pace compares
+lap times in the last part both drivers reached that weekend, because the track
+gets faster from Q1 to Q3. Without the warehouse the same frame is built from
+the CSVs.
+
+When `data/warehouse.duckdb` exists, `load_data()` reads the staging tables from
+it. Set `USE_WAREHOUSE=false` to skip it.
 
 ### Data models
 
@@ -584,6 +623,16 @@ To use a different port, run the `uvicorn` command with `--port 8001` (the
 
 ### 5. Run the tests
 
+Install the git hooks once per clone. They run ruff and a secrets scan
+(detect-secrets, against `.secrets.baseline`) on every commit, and CI runs the
+same hooks on every push:
+
+```bash
+pip install pre-commit
+pre-commit install
+pre-commit run --all-files
+```
+
 ```bash
 python scripts/fetch_data.py --check   # confirm the CSVs in data/ are intact
 ruff check .                           # config in ruff.toml
@@ -609,6 +658,7 @@ Everything here runs locally from `data/` and writes into `data/` (never git).
 python scripts/ingest_fastf1.py --years 2018 2019 2020 2021 2022 2023 2024
 python -m ml.degradation       # tyre wear model  -> data/models/degradation.*
 python -m ml.position_model    # finishing order  -> data/models/position.*
+python -m ml.outcome_model     # win/podium/points odds -> data/models/outcomes.*
 python -m ml.race_rag          # race-notes index -> data/rag/index.joblib (after the two above)
 ```
 
@@ -635,6 +685,17 @@ python -m ml.race_rag          # race-notes index -> data/rag/index.joblib (afte
   places against 3.44 for "finish where you started"; without the qualifying
   features it was 3.41. The grid already says most of it. Shown as "Expected vs
   actual".
+- **Win, podium and points odds** (`ml/outcome_model.py`). One classifier per
+  outcome on the same features (points = a top-ten finish, as scored today).
+  Each race's scores are rescaled to its number of places (one winner, three
+  podium places), then calibrated with a sigmoid fitted on two seasons the
+  classifier never saw, and kept in order (win ≤ podium ≤ points). On the
+  held-out 2025–26 seasons the Brier score is 0.0806 against 0.0862 for the
+  historical odds of each grid slot; per outcome: win 0.0248 vs 0.0268, podium
+  0.0644 vs 0.0644 (no better than the grid), points 0.1524 vs 0.1674.
+  Calibration error is 1% (win), 2% (podium) and 3% (points). Isotonic
+  calibration was worse: two seasons hold too few winners for a step function.
+  Shown as the Win / Podium / Points columns of "Expected vs actual".
 - **Race-notes RAG** (`ml/race_rag.py`). One note per race and season written
   from the CSVs, retrieved with character n-gram TF-IDF (local, no embedding
   download) and answered by the configured LLM (Gemini, Vertex, OpenAI or
@@ -804,8 +865,9 @@ python scripts/seed_bigquery.py --force
 
 When `BIGQUERY_DATASET` is set in the environment, `load_data()` queries BigQuery directly. If BigQuery is unconfigured or unreachable, it falls back gracefully:
 1. **Google Cloud BigQuery** (if `BIGQUERY_DATASET` is configured)
-2. **Relational Database** (MySQL or PostgreSQL via `DATABASE_URL`)
-3. **Seed CSV files** (local files in `data/`, never in git)
+2. **DuckDB warehouse** (`data/warehouse.duckdb`, built by `python -m lake.build`; `USE_WAREHOUSE=false` skips it)
+3. **Relational Database** (MySQL or PostgreSQL via `DATABASE_URL`)
+4. **Seed CSV files** (local files in `data/`, never in git)
 
 #### Google Cloud Storage (GCS) Integration
 

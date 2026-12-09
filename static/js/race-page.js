@@ -124,6 +124,13 @@ async function loadStrategy() {
     ].filter(Boolean).join(' ');
 }
 
+function pct(p) {
+    if (p === null || p === undefined) return '—';
+    const v = Number(p) * 100;
+    if (v > 0 && v < 1) return '<1%';
+    return `${Math.round(v)}%`;
+}
+
 async function loadPrediction() {
     let data;
     try {
@@ -135,6 +142,7 @@ async function loadPrediction() {
         $('#predictionTable').innerHTML = `<p class="empty">${esc(data.reason || 'No prediction for this race.')}</p>`;
         return;
     }
+    const hasOdds = data.drivers.some((d) => d.p_win !== undefined);
     const rows = data.drivers.map((d) => {
         const beat = d.beat_prediction_by;
         const cls = beat > 0 ? ' class="ahead"' : '';
@@ -144,17 +152,26 @@ async function loadPrediction() {
             <td class="num">P${d.grid}</td>
             <td class="num">${d.finished ? `P${d.actual}` : `P${d.actual} <span class="status out">DNF</span>`}</td>
             <td class="num"${cls}>${beat > 0 ? `+${beat}` : beat}</td>
+            ${hasOdds ? `<td class="num">${pct(d.p_win)}</td><td class="num">${pct(d.p_podium)}</td><td class="num">${pct(d.p_points)}</td>` : ''}
         </tr>`;
     }).join('');
     showCsvLink('#predictionCsv', `/api/export/race/${raceId}/prediction.csv`);
     $('#predictionTable').innerHTML = `<div class="table-scroll"><table class="data-table">
-        <thead><tr><th class="num">Predicted</th><th>Driver</th><th class="num">Grid</th><th class="num">Actual</th><th class="num">Beat it by</th></tr></thead>
+        <thead><tr><th class="num">Predicted</th><th>Driver</th><th class="num">Grid</th><th class="num">Actual</th><th class="num">Beat it by</th>${hasOdds ? '<th class="num">Win</th><th class="num">Podium</th><th class="num">Points</th>' : ''}</tr></thead>
         <tbody>${rows}</tbody></table></div>`;
     const m = data.model;
+    const notes = [];
     if (m) {
-        $('#predictionNote').textContent = `On unseen ${m.holdout_years.join('–')} races the model is off by ${m.mae_positions.toFixed(2)} places on average `
-            + `(predicting "finish where you started" is off by ${m.grid_baseline_mae_positions.toFixed(2)}).`;
+        notes.push(`On unseen ${m.holdout_years.join('–')} races the model is off by ${m.mae_positions.toFixed(2)} places on average `
+            + `(predicting "finish where you started" is off by ${m.grid_baseline_mae_positions.toFixed(2)}).`);
     }
+    const o = data.outcome_model;
+    if (o) {
+        notes.push(`Win, podium and points chances are calibrated: on unseen ${o.test_years.join('–')} races, drivers given about 30% `
+            + `finished there about 30% of the time (calibration error ${pct(o.ece_win)} win, ${pct(o.ece_podium)} podium, ${pct(o.ece_points)} points). `
+            + `Brier score ${o.brier_mean.toFixed(4)} against ${o.grid_baseline_brier_mean.toFixed(4)} for the historical odds of each grid slot (lower is better).`);
+    }
+    $('#predictionNote').textContent = notes.join(' ');
 }
 
 async function init() {

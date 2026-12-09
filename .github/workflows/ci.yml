@@ -35,6 +35,13 @@ jobs:
       - name: Lint
         run: ruff check .
 
+      # The same hooks as a local commit (.pre-commit-config.yaml): ruff,
+      # detect-secrets against .secrets.baseline, private keys, large files.
+      - name: Pre-commit hooks
+        run: |
+          pip install pre-commit==4.7.0
+          pre-commit run --all-files --show-diff-on-failure
+
       # The datasets are local-only (data/ is not in git), so tests marked
       # needs_data are skipped here; everything else runs.
       - name: Test

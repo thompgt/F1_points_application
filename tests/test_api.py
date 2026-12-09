@@ -323,6 +323,7 @@ def _sample_payload(marker):
         'driver1_stats': {'avg_finish': marker, 'radar_scores': {}},
         'driver2_stats': {'avg_finish': 0, 'radar_scores': {}},
         'race_by_race': [],
+        'session_h2h': {'sessions': [], 'quali_pace': {}},
         'cumulative_chart': None,
     }
 
@@ -390,8 +391,11 @@ def test_h2h_cache_expires_old_sql_rows(monkeypatch):
         h2h_cache.h2h_cache_put('h2h:test:999005:999006', *key, _sample_payload(1))
         assert h2h_cache.h2h_cache_get('h2h:test:999005:999006', *key) is not None
 
-        # Re-read with a TTL of zero: the row is now older than the cutoff.
-        monkeypatch.setattr(h2h_cache, 'H2H_CACHE_TTL_SECONDS', 0)
+        # Re-read with a cutoff past the row's timestamp. Not a TTL of 0: MySQL
+        # DATETIME rounds fractional seconds, so a row written at :11.6 is stored
+        # as :12, up to half a second in the future, and a cutoff of "now" then
+        # failed this test depending on the fraction of the second.
+        monkeypatch.setattr(h2h_cache, 'H2H_CACHE_TTL_SECONDS', -2)
         if h2h_cache.REDIS_CLIENT:
             h2h_cache.REDIS_CLIENT.delete('h2h:test:999005:999006')
         assert h2h_cache.h2h_cache_get('h2h:test:999005:999006', *key) is None

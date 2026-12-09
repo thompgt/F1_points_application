@@ -42,6 +42,7 @@ def _payload_matches_current_schema(payload) -> bool:
         and isinstance(payload.get('driver1_stats'), dict)
         and 'avg_finish' in payload['driver1_stats']
         and 'radar_scores' in payload['driver1_stats']
+        and 'session_h2h' in payload
     )
 
 

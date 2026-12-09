@@ -235,6 +235,22 @@ async def liveness_check():
     )
 
 
+@router.get("/api/data-version")
+async def data_version_info():
+    """The lake's current data version and the versions kept on disk (newest first)."""
+    from lake import VERSIONS_PATH, versioning, warehouse
+    state = versioning.read(VERSIONS_PATH)
+    return {
+        "current": state.get("current"),
+        "warehouse": warehouse.available(),
+        "history": [
+            {"version": h["version"], "created_at": h.get("created_at"), "git_sha": h.get("git_sha"),
+             "marts": h.get("marts", {})}
+            for h in reversed(state.get("history", []))
+        ],
+    }
+
+
 @router.get("/health/detailed", response_model=DetailedHealthStatus)
 async def detailed_health_check():
     """

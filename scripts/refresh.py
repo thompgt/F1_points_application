@@ -13,7 +13,9 @@ Steps, in order:
 2. Validate with ``scripts/fetch_data.py --check``; on failure restore the
    snapshot and stop.
 3. Ingest that season's lap-by-lap tyre data (scripts/ingest_fastf1.py).
-4. For each artifact (tyre model, position model, RAG index): skip it if its
+4. Rebuild the data lake and data/warehouse.duckdb (python -m lake.build); the
+   new data version is recorded next to every model trained below.
+5. For each artifact (tyre model, position model, RAG index): skip it if its
    input fingerprint matches the manifest, otherwise retrain. A model goes live
    only through the promotion gate in ml/registry.py.
 
@@ -132,6 +134,16 @@ def refresh_position_model(force: bool) -> str:
                     position_model.MODEL_PATH, position_model.METRICS_PATH, fp, force)
 
 
+def refresh_outcome_model(force: bool) -> str:
+    from ml import outcome_model
+    fp = registry.fingerprint(_inputs(POSITION_INPUTS))
+    if not force and registry.is_current("outcomes", fp):
+        return "unchanged data, skipped"
+    model, metrics = outcome_model.train()
+    return _promote("outcomes", model, metrics, "brier_mean", "grid_baseline_brier_mean",
+                    outcome_model.MODEL_PATH, outcome_model.METRICS_PATH, fp, force)
+
+
 def refresh_rag(force: bool) -> str:
     from ml import race_rag
     fp = registry.fingerprint(_inputs(RAG_INPUTS))
@@ -170,9 +182,20 @@ def main(argv=None) -> int:
         if _run("ingest_fastf1.py", "--years", str(args.season), *source) != 0:
             print("Some races failed to ingest; training on what was stored.")
 
+    try:
+        from lake import build as lake_build
+        lake = lake_build.build()
+        print()
+        print(f"data lake          version {lake['version']} "
+              f"({'built' if lake['rebuilt'] else 'unchanged'})", flush=True)
+    except Exception as exc:  # the app still runs from the CSVs without it
+        print()
+        print(f"data lake          FAILED: {exc}", flush=True)
+
     print()
     failed = False
     for name, step in (("tyre model", refresh_tyre_model), ("position model", refresh_position_model),
+                       ("outcome odds", refresh_outcome_model),
                        ("race notes index", refresh_rag)):
         try:
             print(f"{name:<18} {step(args.force)}", flush=True)

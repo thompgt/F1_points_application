@@ -29,6 +29,9 @@ DEFAULT_RULES = scoring.resolve_points_system("modern")
 # The six datasets every endpoint is built on. Table name == CSV basename.
 DATA_TABLES = ('results', 'races', 'drivers', 'seasons', 'constructors', 'driver_standings')
 
+# Read the DuckDB warehouse when it has been built. USE_WAREHOUSE=false skips it.
+USE_WAREHOUSE = os.getenv("USE_WAREHOUSE", "true").lower() != "false"
+
 
 def _load_from_bigquery(dataset_name: str, project_id: Optional[str] = None):
     """Read the F1 datasets out of Google Cloud BigQuery.
@@ -64,6 +67,21 @@ def _load_from_database():
     return frames
 
 
+def _load_from_warehouse():
+    """Read the F1 datasets from the staging layer of data/warehouse.duckdb.
+
+    The staging tables keep the CSV's columns and come back with the CSV's
+    dtypes (lake/warehouse.py), so every caller sees the same frames.
+    """
+    from lake import warehouse
+    return warehouse.read_tables(DATA_TABLES)
+
+
+def _warehouse_enabled() -> bool:
+    from lake import warehouse
+    return USE_WAREHOUSE and warehouse.available()
+
+
 def _load_from_csv():
     """Read the F1 datasets from the seed CSVs in DATA_DIR."""
     # Kaggle's exports use a literal \N for missing values.
@@ -76,8 +94,10 @@ def _load_data_cached():
 
     Fallback sequence:
       1. Google Cloud BigQuery (if BIGQUERY_DATASET environment variable is set)
-      2. Relational database (MySQL or PostgreSQL via DATABASE_URL)
-      3. Seed CSV files (zero-configuration local / CI fallback)
+      2. The DuckDB warehouse built by ``python -m lake.build`` (if it exists
+         and USE_WAREHOUSE is not false)
+      3. Relational database (MySQL or PostgreSQL via DATABASE_URL)
+      4. Seed CSV files (zero-configuration local / CI fallback)
     """
     bq_dataset = os.getenv("BIGQUERY_DATASET")
     if bq_dataset:
@@ -87,6 +107,14 @@ def _load_data_cached():
             return frames
         except Exception as exc:
             logger.warning(f"BigQuery load failed ({exc}); falling back to SQL database / CSVs")
+
+    if _warehouse_enabled():
+        try:
+            frames = _load_from_warehouse()
+            logger.info("Loaded F1 datasets from the DuckDB warehouse")
+            return tuple(frames)
+        except Exception as exc:
+            logger.warning(f"DuckDB warehouse load failed ({exc}); falling back to SQL database / CSVs")
 
     try:
         results, races, drivers, seasons, constructors, driver_standings = _load_from_database()
@@ -132,6 +160,12 @@ def load_constructor_standings() -> pd.DataFrame:
     table existed still serves every other page from SQL, and this one falls back
     to the CSV on its own. With neither, official constructor positions are blank.
     """
+    if _warehouse_enabled():
+        try:
+            from lake import warehouse
+            return warehouse.read_tables(['constructor_standings'])[0]
+        except Exception as exc:
+            logger.info(f"constructor_standings not in the warehouse ({exc.__class__.__name__})")
     try:
         with engine.connect() as conn:
             frame = pd.read_sql_table('constructor_standings', conn)
@@ -144,6 +178,50 @@ def load_constructor_standings() -> pd.DataFrame:
         return pd.read_csv(path, na_values=['\\N'])
     logger.warning("No constructor_standings table or CSV: official constructor positions will be blank")
     return pd.DataFrame(columns=CONSTRUCTOR_STANDINGS_COLUMNS)
+
+QUALIFYING_COLUMNS = ['qualifyId', 'raceId', 'driverId', 'constructorId', 'number', 'position', 'q1', 'q2', 'q3']
+
+
+@lru_cache(maxsize=1)
+def load_qualifying() -> pd.DataFrame:
+    """Qualifying classification and Q1/Q2/Q3 times (1994 onwards), from the warehouse or the CSV.
+
+    Empty, with the columns, when neither has it: qualifying is optional data.
+    """
+    if _warehouse_enabled():
+        try:
+            from lake import warehouse
+            return warehouse.read_tables(['qualifying'])[0]
+        except Exception as exc:
+            logger.info(f"qualifying not in the warehouse ({exc.__class__.__name__}); reading the CSV")
+    path = data_path('qualifying.csv')
+    if path.is_file():
+        return pd.read_csv(path, na_values=['\\N'])
+    return pd.DataFrame(columns=QUALIFYING_COLUMNS)
+
+
+@lru_cache(maxsize=1)
+def load_driver_sessions() -> pd.DataFrame:
+    """One row per (race, driver, session): QUALIFYING, Q1, Q2, Q3, GRID, RACE.
+
+    The lake's marts.driver_sessions when the warehouse is built, otherwise the
+    same frame assembled from results and qualifying (h2h_sessions.py).
+    """
+    import h2h_sessions
+    if _warehouse_enabled():
+        try:
+            from lake import warehouse
+            return warehouse.read_tables(['driver_sessions'], schema='marts')[0]
+        except Exception as exc:
+            logger.info(f"driver_sessions not in the warehouse ({exc.__class__.__name__}); building it")
+    results = load_data()[0]
+    return h2h_sessions.build_driver_sessions(results, load_qualifying())
+
+
+def data_version() -> Optional[str]:
+    """The lake's current data version (lake/versioning.py), or None before the first build."""
+    from lake import warehouse
+    return warehouse.data_version()
 
 # The scoring rules themselves live in scoring.py, where they can be tested
 # without booting the app -- see tests/test_points.py. Re-exported under the

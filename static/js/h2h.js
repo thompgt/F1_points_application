@@ -84,6 +84,38 @@ function better(a, b, direction) {
     return direction === 'high' ? [x > y, y > x] : [x < y, y < x];
 }
 
+function fmtGap(seconds) {
+    if (seconds === null || seconds === undefined) return '—';
+    const n = Number(seconds);
+    return `${n > 0 ? '+' : ''}${n.toFixed(3)}s`;
+}
+
+// Every comparable session, aggregated: only weekends where both drivers ran it count.
+function renderSessions(sessionH2h, one, two) {
+    const rows = (sessionH2h?.sessions || []).filter((s) => s.comparable > 0);
+    if (!rows.length) return '';
+    const last = (name) => esc(name.split(' ').pop());
+    const body = rows.map((s) => {
+        const note = s.session === 'RACE' && s.excluded_not_both_classified
+            ? ` <span style="color: var(--muted)">(${s.excluded_not_both_classified} with a DNF left out)</span>` : '';
+        return `<tr>
+            <td>${esc(s.label)}${note}</td>
+            <td class="num${s.driver1_ahead > s.driver2_ahead ? ' ahead' : ''}">${s.driver1_ahead}</td>
+            <td class="num${s.driver2_ahead > s.driver1_ahead ? ' ahead' : ''}">${s.driver2_ahead}</td>
+            <td class="num">${s.comparable}</td>
+            <td class="num">${s.median_gap_s === undefined ? '—' : fmtGap(s.median_gap_s)}</td>
+        </tr>`;
+    }).join('');
+    const pace = sessionH2h.quali_pace || {};
+    const paceLine = pace.weekends
+        ? `<p class="fine">Qualifying pace, compared in the last part both reached each weekend: ${last(one.driver_name)} faster on ${pace.driver1_faster} of ${pace.weekends}, median gap ${fmtGap(pace.median_gap_s)} (${pace.median_gap_pct > 0 ? '+' : ''}${Number(pace.median_gap_pct).toFixed(2)}%). Negative means ${last(one.driver_name)} was quicker.</p>`
+        : '';
+    return `<h3>Session by session</h3>
+    <div class="table-scroll"><table class="data-table">
+        <thead><tr><th>Session</th><th class="num">${last(one.driver_name)} ahead</th><th class="num">${last(two.driver_name)} ahead</th><th class="num">Both ran</th><th class="num">Median lap gap</th></tr></thead>
+        <tbody>${body}</tbody></table></div>${paceLine}`;
+}
+
 export function renderComparison(data) {
     const races = data?.race_by_race || [];
     if (!data?.driver1_stats || !data?.driver2_stats || !races.length) {
@@ -110,6 +142,7 @@ export function renderComparison(data) {
             <td>${esc(race.race_name)}</td>
             <td class="num">${esc(race.driver1_quali_position ?? '—')}</td>
             <td class="num">${esc(race.driver2_quali_position ?? '—')}</td>
+            <td class="num" title="${esc(race.quali_gap_session || '')}">${fmtGap(race.quali_gap_seconds)}</td>
             <td class="num${race.winner_driver_race === 'driver1' ? ' ahead' : ''}">${esc(race.driver1_race_position || 'DNF')}</td>
             <td class="num${race.winner_driver_race === 'driver2' ? ' ahead' : ''}">${esc(race.driver2_race_position || 'DNF')}</td>
             <td class="num">${race.race_margin_seconds === null || race.race_margin_seconds === undefined ? '—' : `${esc(race.race_margin_seconds)}s`}</td>
@@ -123,9 +156,10 @@ export function renderComparison(data) {
     </div>
     <p class="fine">Finished ahead in ${record.driver1_wins} and ${record.driver2_wins} of ${record.total_races} shared races. Qualifying: ${record.quali1}–${record.quali2}.</p>
     <div class="table-scroll"><table class="data-table compare-table"><tbody>${statRows}</tbody></table></div>
+    ${renderSessions(data.session_h2h, one, two)}
     <h3>Race by race</h3>
     <div class="table-scroll"><table class="data-table">
-        <thead><tr><th class="num">Rnd</th><th>Race</th><th class="num">Quali ${esc(one.driver_name.split(' ').pop())}</th><th class="num">Quali ${esc(two.driver_name.split(' ').pop())}</th>
+        <thead><tr><th class="num">Rnd</th><th>Race</th><th class="num">Quali ${esc(one.driver_name.split(' ').pop())}</th><th class="num">Quali ${esc(two.driver_name.split(' ').pop())}</th><th class="num">Quali gap</th>
         <th class="num">${esc(one.driver_name.split(' ').pop())}</th><th class="num">${esc(two.driver_name.split(' ').pop())}</th><th class="num">Gap</th></tr></thead>
         <tbody>${raceRows}</tbody></table></div>`;
 }
