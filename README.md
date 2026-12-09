@@ -301,7 +301,10 @@ lake's own code (`lake/versioning.py`): the same data built by the same code
 always gets the same id, and a rebuild with nothing changed reuses it. Staging
 and marts are written once per version, `data/lake/versions.json` records each
 version's sources, row counts and git commit, and the newest five are kept. The
-current id is in `meta.data_version` in the warehouse.
+current id is in `meta.data_version` in the warehouse, at `GET /api/data-version`,
+in the head-to-head cache keys (an answer from an older version is recomputed),
+and next to every trained model in `data/models/manifest.json`.
+`scripts/refresh.py` rebuilds the lake after each import, before retraining.
 
 When `data/warehouse.duckdb` exists, `load_data()` reads the staging tables from
 it. Set `USE_WAREHOUSE=false` to skip it.

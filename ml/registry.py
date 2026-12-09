@@ -70,6 +70,12 @@ def pinned_sklearn(requirements: Path = ROOT / "requirements.txt") -> Optional[s
     return None
 
 
+def _data_version() -> Optional[str]:
+    """The lake's current data version (lake/versioning.py), None before the first lake build."""
+    from lake import warehouse
+    return warehouse.data_version()
+
+
 def _versions() -> dict:
     import sklearn
     return {"python": platform.python_version(), "sklearn": sklearn.__version__}
@@ -96,6 +102,7 @@ def make_entry(data_fingerprint: str, metrics: Optional[dict] = None,
         "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "git_sha": _git_sha(),
         "data_fingerprint": data_fingerprint,
+        "data_version": _data_version(),
         **_versions(),
     }
     if metrics and metric:

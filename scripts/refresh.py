@@ -13,7 +13,9 @@ Steps, in order:
 2. Validate with ``scripts/fetch_data.py --check``; on failure restore the
    snapshot and stop.
 3. Ingest that season's lap-by-lap tyre data (scripts/ingest_fastf1.py).
-4. For each artifact (tyre model, position model, RAG index): skip it if its
+4. Rebuild the data lake and data/warehouse.duckdb (python -m lake.build); the
+   new data version is recorded next to every model trained below.
+5. For each artifact (tyre model, position model, RAG index): skip it if its
    input fingerprint matches the manifest, otherwise retrain. A model goes live
    only through the promotion gate in ml/registry.py.
 
@@ -169,6 +171,16 @@ def main(argv=None) -> int:
         source = ["--source", "fastf1"] if args.fastf1 else []
         if _run("ingest_fastf1.py", "--years", str(args.season), *source) != 0:
             print("Some races failed to ingest; training on what was stored.")
+
+    try:
+        from lake import build as lake_build
+        lake = lake_build.build()
+        print()
+        print(f"data lake          version {lake['version']} "
+              f"({'built' if lake['rebuilt'] else 'unchanged'})", flush=True)
+    except Exception as exc:  # the app still runs from the CSVs without it
+        print()
+        print(f"data lake          FAILED: {exc}", flush=True)
 
     print()
     failed = False

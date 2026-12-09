@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Query
 import scoring
 from charts import create_cumulative_points_chart
 from config import ENABLE_FASTF1_QUALI_GAP, FASTF1_AVAILABLE
-from f1_data import build_enriched_results, load_data
+from f1_data import build_enriched_results, data_version, load_data
 from h2h_cache import h2h_cache_get, h2h_cache_put
 from middleware import get_logger
 
@@ -66,10 +66,12 @@ async def api_head_to_head(driver1_id: int, driver2_id: int, season: Optional[in
         # requested season inside the builder rather than after a 26k-row join.
         df = build_enriched_results(season=int(season) if season is not None else None)
 
-        # Try cache (Redis first, then SQL)
-        cache_key = f"h2h:v2:{driver1_id}:{driver2_id}:{season}:{mode}"
+        # Try cache (Redis first, then SQL). An answer computed from another
+        # data version is stale even inside its TTL: the lake was rebuilt.
+        version = data_version()
+        cache_key = f"h2h:v3:{version}:{driver1_id}:{driver2_id}:{season}:{mode}"
         cached_payload = h2h_cache_get(cache_key, driver1_id, driver2_id, season, mode)
-        if cached_payload is not None:
+        if cached_payload is not None and cached_payload.get('data_version') == version:
             return cached_payload
 
         # Helper to compute stats for a driver
@@ -432,7 +434,8 @@ async def api_head_to_head(driver1_id: int, driver2_id: int, season: Optional[in
             'driver1_stats': driver1_stats,
             'driver2_stats': driver2_stats,
             'race_by_race': race_list,
-            'cumulative_chart': cumulative_chart
+            'cumulative_chart': cumulative_chart,
+            'data_version': version,
         }
 
         h2h_cache_put(cache_key, driver1_id, driver2_id, season, mode, response)
