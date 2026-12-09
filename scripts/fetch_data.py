@@ -32,12 +32,15 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+import safe_io  # noqa: E402
 from config import DATA_DIR  # noqa: E402
 
 DATA = str(DATA_DIR)
@@ -126,11 +129,27 @@ def fetch_optional() -> int:
 
     for name in OPTIONAL:
         print(f"fetching {name} ...")
+        _kaggle_download(name)
+    return 0
+
+
+def _kaggle_download(name: str) -> None:
+    """Download one file into a temp folder, then swap it into DATA whole.
+
+    The Kaggle CLI writes straight to its target, so a dropped connection would
+    leave a truncated CSV where a good one was.
+    """
+    os.makedirs(DATA, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=DATA, prefix=".kaggle-") as tmp:
         subprocess.run(
-            ["kaggle", "datasets", "download", "-d", KAGGLE_DATASET, "-f", name, "-p", DATA, "--unzip"],
+            ["kaggle", "datasets", "download", "-d", KAGGLE_DATASET, "-f", name, "-p", tmp, "--unzip"],
             check=True,
         )
-    return 0
+        for entry in os.listdir(tmp):
+            src = os.path.join(tmp, entry)
+            if os.path.isfile(src):
+                safe_io.replace(src, os.path.join(DATA, entry))
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def fetch_all() -> int:
@@ -152,13 +171,12 @@ def fetch_all() -> int:
         return 1
     for name in (*REQUIRED, *OPTIONAL):
         print(f"fetching {name} ...")
-        subprocess.run(
-            ["kaggle", "datasets", "download", "-d", KAGGLE_DATASET, "-f", name, "-p", DATA, "--unzip"],
-            check=True,
-        )
+        _kaggle_download(name)
     print("appending recent seasons from Jolpica ...")
     code = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "import_jolpica.py")], cwd=ROOT).returncode
-    return code or (0 if check(verbose=True) == 0 else 1)
+    if code not in (0, 3):  # 3 = nothing new to import
+        return code
+    return 0 if check(verbose=True) == 0 else 1
 
 
 def regenerate_adjusted() -> int:

@@ -25,6 +25,7 @@ import numpy as np
 import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 
+import safe_io
 from config import DATA_DIR, data_path
 from ml import registry
 
@@ -168,7 +169,7 @@ def build_index(include_strategy: bool = True) -> Retriever:
     docs += season_documents(_read("driver_standings"), races, drivers)
     retriever = Retriever.build(docs)
     INDEX_PATH.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump(retriever, INDEX_PATH)
+    safe_io.dump_joblib(retriever, INDEX_PATH)
     return retriever
 
 

@@ -44,6 +44,7 @@ from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss, log_loss
 
+import safe_io
 from config import DATA_DIR
 from ml import position_model, registry
 
@@ -195,8 +196,8 @@ def train(frame: Optional[pd.DataFrame] = None) -> tuple[OutcomeModel, dict]:
 
 def save(model: OutcomeModel, metrics: dict) -> None:
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    METRICS_PATH.write_text(json.dumps(metrics, indent=2))
-    joblib.dump(model, MODEL_PATH)
+    safe_io.write_json(METRICS_PATH, metrics)
+    safe_io.dump_joblib(model, MODEL_PATH)  # last: its mtime is what the app watches
 
 
 _live = registry.Artifact(lambda: MODEL_PATH, joblib.load)

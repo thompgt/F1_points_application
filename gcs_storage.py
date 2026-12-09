@@ -16,6 +16,8 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+import safe_io
+
 logger = logging.getLogger("f1_api")
 
 try:
@@ -187,7 +189,8 @@ def download_report(blob_name: str, local_destination_path: str) -> bool:
         bucket = client.bucket(get_gcs_bucket_name())
         blob = bucket.blob(blob_name)
 
-        blob.download_to_filename(str(dest))
+        with safe_io.atomic_path(dest) as tmp:
+            blob.download_to_filename(str(tmp))
         logger.info(f"Downloaded '{blob_name}' from GCS to '{dest}'")
         return True
     except Exception as exc:

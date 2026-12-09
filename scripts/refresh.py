@@ -8,10 +8,12 @@
 
 Steps, in order:
 
-1. Snapshot the CSVs, import the season from Jolpica (scripts/import_jolpica.py)
-   and its qualifying times (scripts/import_qualifying.py).
+1. Back up the CSVs, tyre.db and the models (data/backups/, newest three kept),
+   then import the season from Jolpica (scripts/import_jolpica.py) and its
+   qualifying times (scripts/import_qualifying.py). An import that crashes is a
+   failure, not "nothing new": import_jolpica exits 3 when there is nothing to add.
 2. Validate with ``scripts/fetch_data.py --check``; on failure restore the
-   snapshot and stop.
+   CSVs from the backup and stop.
 3. Ingest that season's lap-by-lap tyre data (scripts/ingest_fastf1.py).
 4. Rebuild the data lake and data/warehouse.duckdb (python -m lake.build); the
    new data version is recorded next to every model trained below.
@@ -34,16 +36,19 @@ import sys
 from datetime import date, datetime
 from pathlib import Path
 
-import joblib
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import safe_io  # noqa: E402
 from config import DATA_DIR  # noqa: E402
 from ml import registry  # noqa: E402
 
 BACKUP_DIR = DATA_DIR / "backups"
 KEEP_BACKUPS = 3
+BACKUP_FILES = ["*.csv", "tyre.db"]
+BACKUP_DIRS = ["models"]
+NOTHING_NEW = 3  # import_jolpica's exit code when there is nothing to import
 
 POSITION_INPUTS = ["results.csv", "races.csv", "qualifying.csv"]
 TYRE_INPUTS = ["tyre.db"]
@@ -62,33 +67,48 @@ def _inputs(names: list[str]) -> list[Path]:
 
 # --- data ---------------------------------------------------------------------
 
-def snapshot() -> Path:
-    target = BACKUP_DIR / datetime.now().strftime("%Y%m%d-%H%M%S")
-    target.mkdir(parents=True)
-    for csv in DATA_DIR.glob("*.csv"):
-        shutil.copy2(csv, target / csv.name)
-    for old in sorted(p for p in BACKUP_DIR.iterdir() if p.is_dir())[:-KEEP_BACKUPS]:
+def snapshot(data_dir: Path = DATA_DIR, backup_dir: Path = BACKUP_DIR, keep: int = KEEP_BACKUPS) -> Path:
+    """Copy the source data and models into backup_dir/<timestamp>/.
+
+    Built under a hidden temp name and renamed when complete, so a crash halfway
+    never leaves a partial backup that pruning would then keep over a good one.
+    """
+    target = backup_dir / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    staging = backup_dir / f".{target.name}.partial"
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True)
+    for pattern in BACKUP_FILES:
+        for path in data_dir.glob(pattern):
+            shutil.copy2(path, staging / path.name)
+    for name in BACKUP_DIRS:
+        if (data_dir / name).is_dir():
+            shutil.copytree(data_dir / name, staging / name)
+    staging.rename(target)
+    complete = sorted(p for p in backup_dir.iterdir() if p.is_dir() and not p.name.startswith("."))
+    for old in complete[:-keep]:
         shutil.rmtree(old)
     return target
 
 
-def restore(backup: Path) -> None:
+def restore(backup: Path, data_dir: Path = DATA_DIR) -> None:
+    """Put the backed-up CSVs back, each swapped in whole (safe_io)."""
     for csv in backup.glob("*.csv"):
-        shutil.copy2(csv, DATA_DIR / csv.name)
+        safe_io.copy_file(csv, data_dir / csv.name)
 
 
-def import_season(season: int) -> bool:
-    backup = snapshot()
-    print(f"Snapshot of the CSVs: {backup}")
+def import_season(season: int, backup: Path) -> bool:
     code = _run("import_jolpica.py", str(season))
-    if code not in (0, 1):  # 1 = nothing new to import
-        print("Import failed: restoring the snapshot.")
+    if code == NOTHING_NEW:
+        print("Nothing new from Jolpica.")
+    elif code != 0:
+        print(f"Import failed (exit {code}): restoring the CSVs from {backup}.")
         restore(backup)
         return False
     if _run("import_qualifying.py", str(season)) != 0:
         print("No qualifying imported for this season; carrying on.")
     if _run("fetch_data.py", "--check") != 0:
-        print("Data check failed after the import: restoring the snapshot.")
+        print(f"Data check failed after the import: restoring the CSVs from {backup}.")
         restore(backup)
         return False
     return True
@@ -102,12 +122,12 @@ def _promote(name: str, model, metrics: dict, metric: str, baseline: str,
     ok, why = registry.gate(metrics, live, metric, baseline)
     if ok or force:
         model_path.parent.mkdir(parents=True, exist_ok=True)
-        metrics_path.write_text(json.dumps(metrics, indent=2))
-        joblib.dump(model, model_path)  # last: its mtime is what the app watches
+        safe_io.write_json(metrics_path, metrics)
+        safe_io.dump_joblib(model, model_path)  # last: its mtime is what the app watches
         registry.write_entry(name, registry.make_entry(fp, metrics, metric, baseline))
         return f"promoted ({why}{', forced' if force and not ok else ''})"
-    joblib.dump(model, model_path.with_suffix(".candidate.joblib"))
-    metrics_path.with_suffix(".candidate.json").write_text(json.dumps(metrics, indent=2))
+    safe_io.dump_joblib(model, model_path.with_suffix(".candidate.joblib"))
+    safe_io.write_json(metrics_path.with_suffix(".candidate.json"), metrics)
     return f"kept the live model: {why}"
 
 
@@ -175,7 +195,9 @@ def main(argv=None) -> int:
               f"(e.g. .venv/Scripts/python scripts/refresh.py), or pass --any-sklearn.")
         return 2
 
-    if not args.no_import and not import_season(args.season):
+    backup = snapshot()
+    print(f"Backup of the CSVs, tyre.db and models: {backup}")
+    if not args.no_import and not import_season(args.season, backup):
         return 1
     if not args.no_tyres:
         source = ["--source", "fastf1"] if args.fastf1 else []

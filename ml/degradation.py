@@ -24,6 +24,7 @@ from sklearn.metrics import mean_absolute_error
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OrdinalEncoder
 
+import safe_io
 from config import DATA_DIR
 from ml import registry, tyre_store
 from ml.features import CATEGORICAL, FEATURES, build_features, model_matrix
@@ -106,8 +107,8 @@ def train(features: Optional[pd.DataFrame] = None, holdout_year: Optional[int] =
 
 def save(result: TrainResult) -> None:
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    joblib.dump(result.model, MODEL_PATH)
-    METRICS_PATH.write_text(json.dumps(result.metrics, indent=2))
+    safe_io.write_json(METRICS_PATH, result.metrics)
+    safe_io.dump_joblib(result.model, MODEL_PATH)  # last: its mtime is what the app watches
 
 
 _model = registry.Artifact(lambda: MODEL_PATH, joblib.load)

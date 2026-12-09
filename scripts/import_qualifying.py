@@ -27,6 +27,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 
 import import_jolpica as jol  # noqa: E402
+import safe_io  # noqa: E402
 from config import DATA_DIR  # noqa: E402
 
 FIRST_SEASON = 1994
@@ -37,8 +38,7 @@ HEADER = '"qualifyId","raceId","driverId","constructorId","number","position","q
 def _open() -> jol.CsvFile:
     path = os.path.join(DATA_DIR, FILE)
     if not os.path.isfile(path):
-        with open(path, "w", encoding="utf-8", newline="") as handle:
-            handle.write(HEADER + "\n")
+        safe_io.write_text(path, HEADER + "\n", newline="")
     return jol.CsvFile(FILE)
 
 

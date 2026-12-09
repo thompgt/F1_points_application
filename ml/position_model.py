@@ -23,6 +23,7 @@ import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.metrics import mean_absolute_error
 
+import safe_io
 from config import DATA_DIR, data_path
 from ml import registry
 
@@ -153,8 +154,8 @@ def train(frame: Optional[pd.DataFrame] = None) -> tuple[HistGradientBoostingReg
 
 def save(model, metrics: dict) -> None:
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    joblib.dump(model, MODEL_PATH)
-    METRICS_PATH.write_text(json.dumps(metrics, indent=2))
+    safe_io.write_json(METRICS_PATH, metrics)
+    safe_io.dump_joblib(model, MODEL_PATH)  # last: its mtime is what the app watches
 
 
 _live = registry.Artifact(lambda: MODEL_PATH, joblib.load)

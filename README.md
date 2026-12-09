@@ -684,11 +684,21 @@ python -m ml.race_rag          # race-notes index -> data/rag/index.joblib (afte
   no LLM reachable the chat shows the matching notes.
 
 **Keeping it fresh** (`scripts/refresh.py`). One command does the whole loop
-after a race weekend: snapshot the CSVs to `data/backups/` (last 3 kept),
-import the season from Jolpica, run `fetch_data.py --check` (and restore the
-snapshot if it fails), ingest that season's tyre laps, then retrain whatever
-has new input data. Each artifact's inputs are fingerprinted, so unchanged data
-skips training.
+after a race weekend: back up the CSVs, `tyre.db` and `models/` to
+`data/backups/<timestamp>/` (last 3 kept; a backup is built under a hidden
+name and renamed only when complete), import the season from Jolpica, run
+`fetch_data.py --check` (and restore the CSVs if it fails), ingest that
+season's tyre laps, rebuild the lake, then retrain whatever has new input data.
+Each artifact's inputs are fingerprinted, so unchanged data skips training.
+`import_jolpica.py` exits 3 when there is nothing new, so a crash (exit 1) is
+treated as a failure and the CSVs are restored.
+
+**Safe writes** (`safe_io.py`). Every file the pipeline writes (the source CSVs,
+Kaggle downloads, models, metrics, the RAG index, the warehouse, manifests,
+GCS downloads) is written to a temp file beside the target, flushed to disk and
+swapped in with `os.replace`, so a crash leaves the old file intact and the app
+never reads half a file. On Windows the swap is retried while another process
+has the target open.
 
 ```bash
 .venv/Scripts/python scripts/refresh.py               # current season

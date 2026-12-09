@@ -2,6 +2,8 @@
 
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -114,7 +116,12 @@ def test_download_report_mocked(tmp_path, monkeypatch):
 
         success = gcs_storage.download_report("season_reports/test.pdf", str(dest_path))
         assert success is True
-        mock_blob.download_to_filename.assert_called_once_with(str(dest_path))
+        # Downloaded to a temp file beside the target, then swapped in whole.
+        mock_blob.download_to_filename.assert_called_once()
+        written_to = Path(mock_blob.download_to_filename.call_args.args[0])
+        assert written_to.parent == dest_path.parent and written_to != dest_path
+        assert dest_path.is_file()
+        assert [p.name for p in dest_path.parent.iterdir()] == ["downloaded.pdf"]
 
 
 def test_list_stored_reports_mocked(monkeypatch):
