@@ -615,6 +615,16 @@ To use a different port, run the `uvicorn` command with `--port 8001` (the
 
 ### 5. Run the tests
 
+Install the git hooks once per clone. They run ruff and a secrets scan
+(detect-secrets, against `.secrets.baseline`) on every commit, and CI runs the
+same hooks on every push:
+
+```bash
+pip install pre-commit
+pre-commit install
+pre-commit run --all-files
+```
+
 ```bash
 python scripts/fetch_data.py --check   # confirm the CSVs in data/ are intact
 ruff check .                           # config in ruff.toml
