@@ -1,5 +1,7 @@
 """The data lake: raw -> staging -> marts, persisted as Parquet and loaded into DuckDB.
 
+The medallion layers: raw is bronze, staging is silver, marts is gold.
+
     data/lake/raw/<table>/batch=<ts>/<table>.parquet   every ingest, untouched (all VARCHAR)
     data/lake/staging/v=<version>/<table>.parquet      typed, NULLs fixed, de-duplicated on the key
     data/lake/marts/v=<version>/<table>.parquet        what the app and the models read

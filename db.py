@@ -3,10 +3,13 @@ import config  # noqa: F401  (loads .env before DATABASE_URL is read below)
 from sqlalchemy import create_engine, Column, Float, Integer, String, Text, DateTime, inspect
 from sqlalchemy.orm import declarative_base, sessionmaker
 from sqlalchemy.sql import func
+import logging
 import os
 
-# Use DATABASE_URL (MySQL via docker-compose, or Supabase/Postgres) if provided,
-# otherwise fall back to a local sqlite cache so the app still boots un-configured.
+# The SQL database holds caches only (head-to-head answers, driver stats); the F1
+# data itself comes from the DuckDB warehouse or the CSVs (f1_data.py). A local
+# SQLite file is the default; set DATABASE_URL to a PostgreSQL URL (e.g.
+# Supabase) to share the caches between instances.
 DATABASE_URL = os.getenv('DATABASE_URL') or os.getenv('CACHE_DB_URL') or 'sqlite:///cache.db'
 
 # If using Postgres on platforms like Supabase, ensure SSL requirement is preserved
@@ -14,19 +17,21 @@ if DATABASE_URL.startswith('postgres://'):
     # requirements.txt installs psycopg3 (psycopg[binary]), not psycopg2
     DATABASE_URL = DATABASE_URL.replace('postgres://', 'postgresql+psycopg://', 1)
 
-# requirements.txt installs PyMySQL; SQLAlchemy's bare `mysql://` default driver is
-# MySQLdb (not installed), so pin the dialect explicitly.
-if DATABASE_URL.startswith('mysql://'):
-    DATABASE_URL = DATABASE_URL.replace('mysql://', 'mysql+pymysql://', 1)
+# MySQL is retired: its driver is no longer installed. An old .env that still
+# points at it falls back to the SQLite cache instead of failing at startup.
+if DATABASE_URL.startswith('mysql'):
+    logging.getLogger('f1_api.db').warning(
+        "DATABASE_URL points at MySQL, which is no longer supported; using sqlite:///cache.db. "
+        "Remove DATABASE_URL from .env or set it to a PostgreSQL URL.")
+    DATABASE_URL = 'sqlite:///cache.db'
 
 connect_args = {}
 engine_kwargs = {}
 if DATABASE_URL.startswith('sqlite'):
     connect_args = {"check_same_thread": False}
 else:
-    # MySQL closes idle connections after wait_timeout (8h default, much lower in
-    # some configs) -- without these a pooled connection resurfaces as an
-    # "MySQL server has gone away" error on the next request.
+    # Server databases close idle connections; without these a pooled
+    # connection resurfaces as an error on the next request.
     engine_kwargs = {"pool_pre_ping": True, "pool_recycle": 1800}
 
 engine = create_engine(DATABASE_URL, connect_args=connect_args, **engine_kwargs)
@@ -82,7 +87,7 @@ class DriverSeasonStat(Base):
     """
     __tablename__ = 'driver_season_stats'
     id = Column(Integer, primary_key=True)
-    # 'system' is a reserved word in MySQL 8.
+    # 'system' is a reserved word in some SQL dialects.
     points_system = Column(String(32), index=True, nullable=False)
     year = Column(Integer, index=True, nullable=False)
     driverId = Column(Integer, index=True, nullable=False)

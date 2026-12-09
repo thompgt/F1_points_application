@@ -44,8 +44,6 @@ joblib>=1.4
 # --- Persistence ---
 SQLAlchemy>=2.0,<3
 alembic>=1.11.1
-PyMySQL>=1.1           # MySQL driver (mysql+pymysql:// URLs)
-cryptography>=42.0     # required by PyMySQL for MySQL 8 caching_sha2_password
 psycopg[binary]>=3.1
 redis>=4.5
 
