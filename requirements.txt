@@ -79,7 +79,6 @@ colorama==0.4.6
     #   uvicorn
 cryptography==50.0.0
     # via
-    #   -r requirements.in
     #   google-auth
     #   pyjwt
 db-dtypes==1.7.1
@@ -330,8 +329,6 @@ pygments==2.20.0
     #   rich
 pyjwt[crypto]==2.13.0
     # via mcp
-pymysql==1.2.0
-    # via -r requirements.in
 pypika==0.51.1
     # via chromadb
 pyproject-hooks==1.2.0

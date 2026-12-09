@@ -28,6 +28,7 @@ import warnings
 
 import pandas as pd
 
+import safe_io
 import scoring
 from config import DATA_DIR
 
@@ -104,7 +105,7 @@ def main() -> int:
     adjusted = build_adjusted(args.system)
 
     if not args.no_write:
-        adjusted.to_csv(OUTPUT_CSV, index=False)
+        safe_io.to_csv(adjusted, OUTPUT_CSV, index=False)
         print(f"wrote {OUTPUT_CSV} ({len(adjusted):,} rows)")
 
     standings = scoring.calculate_standings(adjusted, args.season)

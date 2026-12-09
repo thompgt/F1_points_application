@@ -12,7 +12,7 @@ would have finished.
 ![pandas](https://img.shields.io/badge/pandas-150458?style=for-the-badge&logo=pandas&logoColor=white)
 ![Plotly](https://img.shields.io/badge/Plotly-3F4F75?style=for-the-badge&logo=plotly&logoColor=white)
 ![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-D71F00?style=for-the-badge&logo=sqlalchemy&logoColor=white)
-![MySQL](https://img.shields.io/badge/MySQL-4479A1?style=for-the-badge&logo=mysql&logoColor=white)
+![DuckDB](https://img.shields.io/badge/DuckDB-FFF000?style=for-the-badge&logo=duckdb&logoColor=black)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
 ![Redis](https://img.shields.io/badge/Redis-DC382D?style=for-the-badge&logo=redis&logoColor=white)
 ![BigQuery](https://img.shields.io/badge/BigQuery-669DF6?style=for-the-badge&logo=googlebigquery&logoColor=white)
@@ -27,7 +27,7 @@ would have finished.
 |---|---|
 | Environment & packaging | **Python 3.13**, pip + **pip-tools** (`requirements.in` → fully pinned `requirements.txt`), python-dotenv |
 | Data sources | Kaggle mirror of the **Ergast** database (1950–2024), **Jolpica** API for 2025 onwards (`scripts/import_jolpica.py`), optional **fastf1** qualifying telemetry |
-| Storage | Seed CSVs → a versioned **DuckDB** lake (raw / staging / marts as Parquet) → **MySQL 8** or **PostgreSQL** via **SQLAlchemy 2**, SQLite for local caches, **Google BigQuery** as an alternative warehouse, CSV fallback so the app always boots |
+| Storage | Source CSVs → a versioned **DuckDB** lake (bronze / silver / gold as Parquet) that the app reads; **SQLAlchemy 2** over SQLite (or PostgreSQL) for caches only; **Google BigQuery** as an optional cloud copy |
 | Scoring & stats | **pandas**: points systems with FIA countback, per-season driver and constructor stats cached per (system, season) with data fingerprints |
 | Caching | **Redis** or database-backed head-to-head cache, in-process `lru_cache` over the loaded frames |
 | Serving | **FastAPI** + **Pydantic v2** (OpenAPI docs), uvicorn, server-rendered **Jinja2** pages with plain ES-module JavaScript and **Plotly.js** (no JS build step) |
@@ -35,7 +35,7 @@ would have finished.
 | Reports | **ReportLab** PDFs with Kaleido-rendered charts, BeautifulSoup scraping, **Google Cloud Storage** for persisted exports |
 | Observability | **Prometheus** metrics (`/metrics`), health / readiness / liveness probes, structured request logging and rate limiting |
 | Quality | **ruff**, **pytest** (API, scoring and stats suites), `scripts/fetch_data.py --check` data validation |
-| Delivery | **Docker**, Docker Compose (MySQL, Ollama), **Google Cloud Run**, **GitHub Actions** (lint and tests on every PR and push to main; weekly dependency audit) |
+| Delivery | **Docker**, Docker Compose (Ollama), **Google Cloud Run**, **GitHub Actions** (lint and tests on every PR and push to main; weekly dependency audit) |
 
 ---
 
@@ -98,15 +98,10 @@ implementation, not a copy per entry point.)*
 - **pandas** transformation pipeline: multi-frame merges (results × drivers ×
   constructors × races), `groupby`/`cumsum` for cumulative standings, and modal
   aggregation to attribute each driver to their primary constructor in a season.
-- **SQLAlchemy 2.0 Core + ORM** with dialect-aware engine construction — MySQL
-  gets `pool_pre_ping` / `pool_recycle` to survive `wait_timeout` drops, SQLite
-  gets `check_same_thread=False`, and `postgres://` / `mysql://` URLs are rewritten
-  to the drivers actually installed (`psycopg3`, `PyMySQL`).
-- **Idempotent ETL seeder** (`scripts/seed_mysql.py`): explicit per-column SQL
-  types, pandas nullable `Int64` so missing values stay `NULL` instead of
-  becoming floats, Kaggle's literal `\N` treated as NA, chunked `to_sql` inserts,
-  post-load index creation, `--force` / `--tables` / `--data-dir` flags, and
-  credential-redacted logging.
+- **SQLAlchemy 2.0 Core + ORM** for the cache tables, with dialect-aware engine
+  construction: SQLite gets `check_same_thread=False`, server databases get
+  `pool_pre_ping` / `pool_recycle`, and `postgres://` URLs are rewritten to the
+  installed `psycopg3` driver.
 - **Graceful degradation**: if the database is unreachable or unseeded, the app
   logs a warning and falls back to the seed CSVs so it still boots.
 
@@ -134,8 +129,7 @@ implementation, not a copy per entry point.)*
   PDF report can render the same figures on white.
 
 **Operations**
-- **Docker Compose** for MySQL 8.4 (healthcheck, named volume, env-driven
-  credentials) and for Ollama.
+- **Docker Compose** for Ollama.
 - **Kubernetes-style probes**: `/health`, `/ready` (returns **503** when not
   ready, not a cosmetic 200), `/live`, `/health/detailed`.
 - **Prometheus observability**: `prometheus-fastapi-instrumentator` owns
@@ -157,11 +151,11 @@ implementation, not a copy per entry point.)*
 flowchart LR
     A[F1 seed CSVs<br/>results, races, drivers,<br/>seasons, constructors,<br/>driver_standings]
     A -- scripts/seed_bigquery.py --> BQ[(Google Cloud BigQuery<br/>f1_points dataset)]
-    A -- scripts/seed_mysql.py --> B[(MySQL 8.4<br/>Docker + named volume)]
+    A -- python -m lake.build --> B[(DuckDB warehouse<br/>bronze / silver / gold)]
     A -- scripts/sync_gcs.py --> GCS[(Cloud Storage GCS<br/>reports & datasets)]
     BQ -. BigQuery loader .-> C[load_data<br/>lru_cache]
-    B -- SQLAlchemy / read_sql_table --> C
-    A -. CSV fallback if DB/BQ unavailable .-> C
+    B -- staging tables --> C
+    A -. CSV fallback if no warehouse .-> C
     C --> D[adjust_points +<br/>calculate_standings<br/>pandas]
     D --> E[FastAPI app<br/>main.py]
     E --> F[Jinja2 + Plotly.js UI<br/>templates/]
@@ -210,7 +204,6 @@ F1_points_application/
 │   ├── import_jolpica.py        # Append 2025+ seasons from the Jolpica (Ergast) API
 │   ├── ingest_fastf1.py         # Lap-by-lap tyre stints into data/tyre.db (free source or FastF1)
 │   ├── build_driver_stats.py    # Build / refresh the Drivers stats cache
-│   ├── seed_mysql.py            # CSV -> MySQL seeder (idempotent)
 │   ├── seed_bigquery.py         # CSV -> Google Cloud BigQuery ETL seeder (clustered)
 │   ├── sync_gcs.py              # Cloud Storage synchronization & inspection utility
 │   └── migrate_sqlite_to_postgres.py
@@ -218,7 +211,6 @@ F1_points_application/
 ├── static/                      # css/app.css and the page's ES modules in js/
 ├── tests/                       # pytest suite (test_points, test_api, test_mcp, test_gcs)
 ├── images/                      # Charts used in this README
-├── docker-compose.yml           # MySQL 8.4
 ├── docker-compose.ollama.yml    # Ollama LLM server
 ├── .env.example                 # All configuration, documented
 ├── requirements.in              # Direct deps with intended ranges
@@ -238,8 +230,8 @@ python scripts/fetch_data.py --fetch     # Kaggle snapshot + Jolpica seasons int
 
 Seven CSVs are all the app needs: `results`, `races`, `drivers`, `seasons`,
 `constructors`, `driver_standings`, and `constructor_standings` (read only by
-the Constructors section). They are the seed data for `scripts/seed_mysql.py`
-and the fallback the loaders use whenever the database is unreachable.
+the Constructors section). They are the source of truth: `python -m lake.build` loads
+them into the warehouse, and the loaders read them directly when it is not built.
 `lap_times.csv` (18 MB), `constructor_results.csv`, `circuits.csv` and
 `qualifying.csv` are optional; `adjusted_results.csv` is *output* from `adjusted_points.py`.
 
@@ -260,8 +252,8 @@ the Ergast API: `scripts/import_jolpica.py` pulls races, results and per-round
 driver and constructor standings, maps Jolpica's driver and constructor refs onto the existing
 numeric ids, and appends rows in the same format. Re-run it during a season to
 pick up new rounds — the requested seasons are rebuilt with their raceIds kept.
-It writes the CSVs only, so re-seed the database (`scripts/seed_mysql.py --force`,
-`scripts/seed_bigquery.py`) if the app reads from one.
+It writes the CSVs only; `python -m lake.build` (run by `scripts/refresh.py`) loads
+them into the warehouse, and `scripts/seed_bigquery.py` refreshes BigQuery if you use it.
 
 `scripts/import_qualifying.py` writes `qualifying.csv` in the Ergast layout
 (`qualifyId,raceId,driverId,constructorId,number,position,q1,q2,q3`, times as
@@ -280,15 +272,16 @@ features are left empty and the model still trains.
 
 ### The data lake: raw, staging, marts in DuckDB
 
-`python -m lake.build` turns the CSVs in `data/` into three layers, each kept as
+`python -m lake.build` turns the CSVs in `data/` into three layers (the medallion
+pattern: raw = bronze, staging = silver, marts = gold), each kept as
 Parquet under `data/lake/`, and loads them all into one DuckDB file,
 `data/warehouse.duckdb`. All of it stays local, like the CSVs.
 
 | Layer | Where | What |
 |---|---|---|
-| raw | `lake/raw/<table>/batch=<ts>/` | Every ingest of a CSV that changed, untouched: all text, `\N` kept, plus `_ingested_at`, `_source_file`, `_source_row`. DuckDB views `raw.<table>` read every batch. |
-| staging | `lake/staging/v=<version>/` | The latest batch, typed (`lake/schema.py`), `\N` as NULL, de-duplicated on each table's key. Same columns as the CSV, so the app reads it in place of the CSV. |
-| marts | `lake/marts/v=<version>/` | Built by `lake/sql/marts/*.sql`: `race_results` (results with race, driver, team and an FIA `classified` flag), `qualifying_laps` (one row per Q1/Q2/Q3 lap with rank and gap to the fastest), `driver_sessions` (every session two drivers can be compared in: QUALIFYING, Q1, Q2, Q3, GRID, RACE). |
+| raw (bronze) | `lake/raw/<table>/batch=<ts>/` | Every ingest of a CSV that changed, untouched: all text, `\N` kept, plus `_ingested_at`, `_source_file`, `_source_row`. DuckDB views `raw.<table>` read every batch. |
+| staging (silver) | `lake/staging/v=<version>/` | The latest batch, typed (`lake/schema.py`), `\N` as NULL, de-duplicated on each table's key. Same columns as the CSV, so the app reads it in place of the CSV. |
+| marts (gold) | `lake/marts/v=<version>/` | Built by `lake/sql/marts/*.sql`: `race_results` (results with race, driver, team and an FIA `classified` flag), `qualifying_laps` (one row per Q1/Q2/Q3 lap with rank and gap to the fastest), `driver_sessions` (every session two drivers can be compared in: QUALIFYING, Q1, Q2, Q3, GRID, RACE). |
 
 ```bash
 python -m lake.build                  # ingest changed CSVs, rebuild, reload the warehouse
@@ -319,21 +312,22 @@ it. Set `USE_WAREHOUSE=false` to skip it.
 
 ### Data models
 
-**Seeded F1 tables** — created by `scripts/seed_mysql.py` from the CSVs; these are
-what every endpoint reads. Indexed columns are marked `[idx]`.
+**F1 tables** — the source CSVs, typed into `staging.<table>` in the warehouse
+(column types in `lake/schema.py`); these are what every endpoint reads.
 
-| Table | Key columns | Indexes |
-|---|---|---|
-| `results` | `resultId`, `raceId`, `driverId`, `constructorId`, `grid`, `position`, `positionOrder`, `points`, `laps`, `milliseconds`, `fastestLapTime`, `fastestLapSpeed`, `statusId` | `resultId`, `raceId`, `driverId`, `constructorId` |
-| `races` | `raceId`, `year`, `round`, `circuitId`, `name`, `date`, plus FP/quali/sprint session dates | `raceId`, `year`, `circuitId` |
-| `drivers` | `driverId`, `driverRef`, `code`, `forename`, `surname`, `dob`, `nationality` | `driverId` |
-| `constructors` | `constructorId`, `constructorRef`, `name`, `nationality` | `constructorId` |
-| `seasons` | `year`, `url` | `year` |
-| `driver_standings` | `driverStandingsId`, `raceId`, `driverId`, `points`, `position`, `wins` | `driverStandingsId`, `raceId`, `driverId` |
-| `constructor_standings` | `constructorStandingsId`, `raceId`, `constructorId`, `points`, `position`, `positionText`, `wins` | `constructorStandingsId`, `raceId`, `constructorId` |
+| Table | Key columns |
+|---|---|
+| `results` | `resultId`, `raceId`, `driverId`, `constructorId`, `grid`, `position`, `positionOrder`, `points`, `laps`, `milliseconds`, `fastestLapTime`, `fastestLapSpeed`, `statusId` |
+| `races` | `raceId`, `year`, `round`, `circuitId`, `name`, `date`, plus FP/quali/sprint session dates |
+| `drivers` | `driverId`, `driverRef`, `code`, `forename`, `surname`, `dob`, `nationality` |
+| `constructors` | `constructorId`, `constructorRef`, `name`, `nationality` |
+| `seasons` | `year`, `url` |
+| `driver_standings` | `driverStandingsId`, `raceId`, `driverId`, `points`, `position`, `wins` |
+| `constructor_standings` | `constructorStandingsId`, `raceId`, `constructorId`, `points`, `position`, `positionText`, `wins` |
+| `qualifying` | `qualifyId`, `raceId`, `driverId`, `constructorId`, `position`, `q1`, `q2`, `q3` |
 
-**Application tables** — SQLAlchemy ORM models in `db.py`, created by `init_db()`
-at startup:
+**Cache tables** — SQLAlchemy ORM models in `db.py`, created by `init_db()`
+at startup in the cache database (`sqlite:///cache.db` unless `DATABASE_URL` names a PostgreSQL server):
 
 | Model | Table | Purpose |
 |---|---|---|
@@ -533,7 +527,7 @@ own `points` column, which is the figure the FIA awarded:
 ### Prerequisites
 
 - Python 3.13 — the interpreter `requirements.txt` is locked for, and the one CI runs
-- Docker + Docker Compose (for MySQL; also the easiest way to run Ollama)
+- Optional: Docker + Docker Compose, the easiest way to run Ollama
 - Optional: Redis, if you want the head-to-head response cache
 - Optional: Ollama with `llama3.1:8b` pulled, for the AI season report
 
@@ -556,33 +550,20 @@ Nothing floats, and CI demonstrated why on its first run: a newer FastAPI rename
 router internals, `prometheus-fastapi-instrumentator` broke against it, and every
 health-probe test failed on a commit that changed no application code.
 
-### 2. Start and seed the database
+### 2. Build the data
 
 ```bash
-cp .env.example .env              # then set the CHANGE_ME_* passwords in it
-docker compose up -d              # mysql:8.4, container f1-mysql, volume f1_mysql_data
-python scripts/seed_mysql.py      # loads the CSVs into MySQL (one-off)
+cp .env.example .env              # optional: every setting has a default
+python scripts/fetch_data.py --fetch   # the CSVs into data/ (local-only, never in git)
+python -m lake.build              # bronze / silver / gold into data/warehouse.duckdb
 ```
 
-The `.env` step comes first and is not optional: `docker-compose.yml` declares
-its credentials as `${MYSQL_PASSWORD:?...}` with no fallback, so compose stops
-with a named-variable error rather than starting a database on a password
-published in this repository. The container publishes on `127.0.0.1:3306`, not
-`0.0.0.0` — set `MYSQL_BIND_HOST` if you genuinely need it reachable off-host.
-
-The seeder is idempotent — it skips tables that already hold rows. Useful flags:
-
-```bash
-python scripts/seed_mysql.py --force              # drop and reload every table
-python scripts/seed_mysql.py --tables results races
-python scripts/seed_mysql.py --data-dir /path/to/csvs
-```
-
-Data lives in the `f1_mysql_data` Docker volume, so it survives
-`docker compose down` and container rebuilds. `docker compose down -v` deletes it.
-
-The app runs without MySQL — it falls back to reading the CSVs directly — but the
-database is the intended path.
+There is no database server to run. The app reads `data/warehouse.duckdb`,
+or the CSVs directly when the warehouse has not been built. The SQL database
+holds only caches and defaults to a local SQLite file; set `DATABASE_URL` to a
+PostgreSQL URL to share the caches between instances. MySQL is no longer
+supported: a `mysql://` `DATABASE_URL` left in an old `.env` is ignored with a
+warning and the SQLite cache is used.
 
 ### 3. (Optional) Set up Ollama for the AI report
 
@@ -639,10 +620,9 @@ ruff check .                           # config in ruff.toml
 pytest                                 # ~2 min; scores whole eras of results.csv
 ```
 
-There is deliberately no MySQL service required for running tests: `load_data()`
-falls back to the seed CSVs when the database is unreachable, and that fallback
-is the path a fresh clone actually takes, so testing against it is testing what
-people run. You can also import `main` directly with no `.env` and no database
+No database service is required for running tests: `load_data()` reads the
+CSVs when the warehouse has not been built, which is the path a fresh clone
+actually takes, so testing against it is testing what people run. You can also import `main` directly with no `.env` and no database
 to verify that the application boots cleanly.
 
 Tests that read the datasets are marked `@pytest.mark.needs_data`. The data is
@@ -704,11 +684,21 @@ python -m ml.race_rag          # race-notes index -> data/rag/index.joblib (afte
   no LLM reachable the chat shows the matching notes.
 
 **Keeping it fresh** (`scripts/refresh.py`). One command does the whole loop
-after a race weekend: snapshot the CSVs to `data/backups/` (last 3 kept),
-import the season from Jolpica, run `fetch_data.py --check` (and restore the
-snapshot if it fails), ingest that season's tyre laps, then retrain whatever
-has new input data. Each artifact's inputs are fingerprinted, so unchanged data
-skips training.
+after a race weekend: back up the CSVs, `tyre.db` and `models/` to
+`data/backups/<timestamp>/` (last 3 kept; a backup is built under a hidden
+name and renamed only when complete), import the season from Jolpica, run
+`fetch_data.py --check` (and restore the CSVs if it fails), ingest that
+season's tyre laps, rebuild the lake, then retrain whatever has new input data.
+Each artifact's inputs are fingerprinted, so unchanged data skips training.
+`import_jolpica.py` exits 3 when there is nothing new, so a crash (exit 1) is
+treated as a failure and the CSVs are restored.
+
+**Safe writes** (`safe_io.py`). Every file the pipeline writes (the source CSVs,
+Kaggle downloads, models, metrics, the RAG index, the warehouse, manifests,
+GCS downloads) is written to a temp file beside the target, flushed to disk and
+swapped in with `os.replace`, so a crash leaves the old file intact and the app
+never reads half a file. On Windows the swap is retried while another process
+has the target open.
 
 ```bash
 .venv/Scripts/python scripts/refresh.py               # current season
@@ -866,8 +856,7 @@ python scripts/seed_bigquery.py --force
 When `BIGQUERY_DATASET` is set in the environment, `load_data()` queries BigQuery directly. If BigQuery is unconfigured or unreachable, it falls back gracefully:
 1. **Google Cloud BigQuery** (if `BIGQUERY_DATASET` is configured)
 2. **DuckDB warehouse** (`data/warehouse.duckdb`, built by `python -m lake.build`; `USE_WAREHOUSE=false` skips it)
-3. **Relational Database** (MySQL or PostgreSQL via `DATABASE_URL`)
-4. **Seed CSV files** (local files in `data/`, never in git)
+3. **Seed CSV files** (local files in `data/`, never in git)
 
 #### Google Cloud Storage (GCS) Integration
 
@@ -915,16 +904,12 @@ to `.env` and adjust.
 | `ENVIRONMENT` | `development` | `development`, `staging`, or `production` |
 | `API_VERSION` | `1.0.0` | Version reported in the OpenAPI schema |
 | `APP_VERSION` | `1.0.0` | Version reported by the health endpoints |
-| `DATABASE_URL` | `sqlite:///cache.db` | Connection string. `.env.example` sets a `mysql+pymysql://` URL with a placeholder password; SQLite and Postgres/Supabase URLs also work |
+| `DATABASE_URL` | `sqlite:///cache.db` | Cache database (head-to-head answers, driver stats). SQLite or PostgreSQL/Supabase; MySQL URLs are ignored with a warning |
 | `CACHE_DB_URL` | — | Fallback used if `DATABASE_URL` is unset |
 | `GCP_PROJECT_ID` | — | Google Cloud project ID for BigQuery & GCS integration |
 | `BIGQUERY_DATASET` | — | BigQuery analytical dataset (e.g. `f1_points`) |
 | `GCS_BUCKET_NAME` | — | GCS bucket name for archiving simulation reports and signed URLs |
 | `GCS_SIGNED_URL_EXPIRATION_MINUTES` | `60` | Duration in minutes before generated GCS signed URLs expire |
-| `MYSQL_DATABASE` / `MYSQL_USER` / `MYSQL_PASSWORD` | *(no default)* | Credentials `docker-compose.yml` creates the database with — compose refuses to start until they are set; keep in sync with `DATABASE_URL` |
-| `MYSQL_ROOT_PASSWORD` | *(no default)* | MySQL root password inside the container |
-| `MYSQL_PORT` | `3306` | Host port the MySQL container publishes |
-| `MYSQL_BIND_HOST` | `127.0.0.1` | Interface the MySQL port is published on |
 | `DATA_DIR` | `data` | Directory holding every dataset (seed CSVs, lap times, tyre.db); relative paths are from the repo root |
 | `REDIS_URL` | `redis://localhost:6379/0` | Optional Redis cache for head-to-head responses |
 | `H2H_CACHE_TTL_SECONDS` | `3600` | Age at which a cached head-to-head answer is refused, in both Redis and SQL |
@@ -944,15 +929,11 @@ to `.env` and adjust.
 
 ### Troubleshooting
 
-- **`Database load failed … falling back to seed CSV files`** — MySQL is down or
-  unseeded. Check `docker compose ps` (the service should be `healthy`), confirm
-  `DATABASE_URL` in `.env` matches the compose credentials, and run
-  `python scripts/seed_mysql.py`.
-- **`Can't connect to MySQL server on 'localhost'`** — something else is using
-  port 3306. Set `MYSQL_PORT=3307` in `.env`, update the port in `DATABASE_URL`
-  to match, and re-run `docker compose up -d`.
-- **`cryptography package is required for sha256_password`** — install the full
-  requirements; PyMySQL needs `cryptography` for MySQL 8's default auth plugin.
+- **`DATABASE_URL points at MySQL, which is no longer supported`** — remove
+  `DATABASE_URL` from `.env` (the caches then use `cache.db`) or point it at
+  PostgreSQL.
+- **`DuckDB warehouse load failed … falling back to the CSVs`** — the warehouse
+  file is missing tables or unreadable; rebuild it with `python -m lake.build`.
 - **Ollama connection refused** — the server isn't running or `OLLAMA_BASE_URL`
   is wrong. Verify with `curl http://localhost:11434/api/tags`. The first
   generation is slow while the model warms up.

@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
+import safe_io
 from config import DATA_DIR, ROOT
 
 MODEL_DIR = DATA_DIR / "models"
@@ -93,7 +94,7 @@ def write_entry(name: str, entry: dict, path: Path = MANIFEST_PATH) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(manifest, indent=2, sort_keys=True))
-    tmp.replace(path)
+    safe_io.replace(tmp, path)
 
 
 def make_entry(data_fingerprint: str, metrics: Optional[dict] = None,

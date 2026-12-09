@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,6 +28,7 @@ from typing import Optional
 import duckdb
 
 import lake
+import safe_io
 from lake import raw, staging, versioning
 from lake.raw import _sql_path
 from lake.schema import BY_NAME, TABLES
@@ -129,7 +129,8 @@ def assemble(paths: Paths, version: str) -> None:
         con.execute("CREATE TABLE meta.data_version AS SELECT ? AS version, now() AS loaded_at", [version])
     finally:
         con.close()
-    os.replace(tmp, paths.warehouse)
+    # Retried: on Windows the swap fails while the app has the old file open.
+    safe_io.replace(tmp, paths.warehouse)
 
 
 def build(paths: Optional[Paths] = None, batch: Optional[str] = None, force: bool = False) -> dict:

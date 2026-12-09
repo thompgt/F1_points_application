@@ -92,7 +92,7 @@ BigQuery acts as the serverless relational and analytical source of truth for th
 3. **Resilient Data Fallback Hierarchy**:
    The application implements a 3-tier fallback sequence in `_load_data_cached()`:
    ```
-   [1. BigQuery] ──(if unconfigured or fails)──> [2. SQL DB (MySQL/PostgreSQL)] ──(if unconfigured)──> [3. Seed CSVs]
+   [1. BigQuery] ──(if unconfigured or fails)──> [2. DuckDB warehouse] ──(if unconfigured)──> [3. Seed CSVs]
    ```
    This ensures developer environments and CI tests never fail even without cloud access.
 4. **BI & Analytics Integration**:

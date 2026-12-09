@@ -7,7 +7,7 @@ so the id can key caches and be recorded next to every trained model.
 
 versions.json keeps the current version and the history:
 
-    {"current": "3f9c0a1b2d4e",
+    {"current": "<12 hex chars>",
      "history": [{"version": ..., "created_at": ..., "git_sha": ...,
                   "sources": {"results": {"sha256": ..., "batch": ..., "rows": ...}, ...},
                   "marts": {"race_results": 27744, ...}}]}
@@ -24,6 +24,8 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
+
+import safe_io
 
 LAKE_CODE_DIR = Path(__file__).resolve().parent
 KEEP_VERSIONS = 5
@@ -104,4 +106,4 @@ def _write(path: Path, state: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(state, indent=2))
-    tmp.replace(path)
+    safe_io.replace(tmp, path)

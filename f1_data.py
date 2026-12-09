@@ -10,7 +10,6 @@ import pandas as pd
 import metrics
 from config import data_path
 import scoring
-from db import engine
 from middleware import get_logger
 
 logger = get_logger("data")
@@ -52,21 +51,6 @@ def _load_from_bigquery(dataset_name: str, project_id: Optional[str] = None):
     return frames
 
 
-def _load_from_database():
-    """Read the F1 datasets out of the configured database (MySQL by default).
-
-    Raises if any table is missing or empty so the caller can fall back to CSVs.
-    """
-    frames = []
-    with engine.connect() as conn:
-        for table in DATA_TABLES:
-            df = pd.read_sql_table(table, conn)
-            if df.empty:
-                raise ValueError(f"table '{table}' is empty -- run scripts/seed_mysql.py")
-            frames.append(df)
-    return frames
-
-
 def _load_from_warehouse():
     """Read the F1 datasets from the staging layer of data/warehouse.duckdb.
 
@@ -96,8 +80,9 @@ def _load_data_cached():
       1. Google Cloud BigQuery (if BIGQUERY_DATASET environment variable is set)
       2. The DuckDB warehouse built by ``python -m lake.build`` (if it exists
          and USE_WAREHOUSE is not false)
-      3. Relational database (MySQL or PostgreSQL via DATABASE_URL)
-      4. Seed CSV files (zero-configuration local / CI fallback)
+      3. The source CSVs in DATA_DIR (zero-configuration local / CI fallback)
+
+    The SQL database is not a data source: it holds only caches (db.py).
     """
     bq_dataset = os.getenv("BIGQUERY_DATASET")
     if bq_dataset:
@@ -106,7 +91,7 @@ def _load_data_cached():
             logger.info(f"Loaded F1 datasets from Google Cloud BigQuery dataset '{bq_dataset}'")
             return frames
         except Exception as exc:
-            logger.warning(f"BigQuery load failed ({exc}); falling back to SQL database / CSVs")
+            logger.warning(f"BigQuery load failed ({exc}); falling back to the warehouse / CSVs")
 
     if _warehouse_enabled():
         try:
@@ -114,14 +99,10 @@ def _load_data_cached():
             logger.info("Loaded F1 datasets from the DuckDB warehouse")
             return tuple(frames)
         except Exception as exc:
-            logger.warning(f"DuckDB warehouse load failed ({exc}); falling back to SQL database / CSVs")
+            logger.warning(f"DuckDB warehouse load failed ({exc}); falling back to the CSVs")
 
-    try:
-        results, races, drivers, seasons, constructors, driver_standings = _load_from_database()
-        logger.info(f"Loaded F1 datasets from {engine.dialect.name} database")
-    except Exception as exc:
-        logger.warning(f"Database load failed ({exc}); falling back to seed CSV files")
-        results, races, drivers, seasons, constructors, driver_standings = _load_from_csv()
+    results, races, drivers, seasons, constructors, driver_standings = _load_from_csv()
+    logger.info("Loaded F1 datasets from the seed CSV files")
     return results, races, drivers, seasons, constructors, driver_standings
 
 
@@ -156,9 +137,8 @@ CONSTRUCTOR_STANDINGS_COLUMNS = ['constructorStandingsId', 'raceId', 'constructo
 def load_constructor_standings() -> pd.DataFrame:
     """The constructors' championship after every round, for the Constructors section.
 
-    Kept apart from the six core tables on purpose: a database seeded before the
-    table existed still serves every other page from SQL, and this one falls back
-    to the CSV on its own. With neither, official constructor positions are blank.
+    Kept apart from the six core tables on purpose: it is optional, and without
+    it (no warehouse table, no CSV) official constructor positions are blank.
     """
     if _warehouse_enabled():
         try:
@@ -166,17 +146,10 @@ def load_constructor_standings() -> pd.DataFrame:
             return warehouse.read_tables(['constructor_standings'])[0]
         except Exception as exc:
             logger.info(f"constructor_standings not in the warehouse ({exc.__class__.__name__})")
-    try:
-        with engine.connect() as conn:
-            frame = pd.read_sql_table('constructor_standings', conn)
-        if not frame.empty:
-            return frame
-    except Exception as exc:
-        logger.info(f"constructor_standings not in the database ({exc.__class__.__name__}); reading the CSV")
     path = data_path('constructor_standings.csv')
     if path.is_file():
         return pd.read_csv(path, na_values=['\\N'])
-    logger.warning("No constructor_standings table or CSV: official constructor positions will be blank")
+    logger.warning("No constructor_standings in the warehouse or CSV: official constructor positions will be blank")
     return pd.DataFrame(columns=CONSTRUCTOR_STANDINGS_COLUMNS)
 
 QUALIFYING_COLUMNS = ['qualifyId', 'raceId', 'driverId', 'constructorId', 'number', 'position', 'q1', 'q2', 'q3']

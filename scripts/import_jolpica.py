@@ -38,6 +38,7 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+import safe_io  # noqa: E402
 from config import DATA_DIR  # noqa: E402
 API = "https://api.jolpi.ca/ergast/f1"
 # Jolpica's published limits are 4 requests a second and 500 an hour, but it
@@ -160,8 +161,8 @@ class CsvFile:
 
     def write(self) -> None:
         body = self.rows + self.added
-        with open(self.path, "w", encoding="utf-8", newline="") as handle:
-            handle.write(self.newline.join([self.header] + body) + self.newline)
+        # Temp file + rename: a crash mid-write must not truncate a source-of-truth CSV.
+        safe_io.write_text(self.path, self.newline.join([self.header] + body) + self.newline, newline="")
 
 
 # ---------------------------------------------------------------------------
@@ -358,6 +359,9 @@ class Importer:
                             self.constructors, self.seasons, self.circuits) if f is not None]
 
 
+NOTHING_NEW = 3  # exit code when the seasons hold nothing to add
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("seasons", nargs="*", type=int, help=f"seasons to import (default {FIRST_SEASON} to now)")
@@ -370,7 +374,9 @@ def main() -> int:
     total = sum(importer.import_season(year) for year in seasons)
     if not total:
         print("Nothing imported.")
-        return 1
+        # Not 1: an uncaught exception also exits 1, and refresh.py must not
+        # mistake a crash for "nothing new".
+        return NOTHING_NEW
 
     for csv_file in importer.files():
         if csv_file.added or csv_file.removed:
@@ -380,7 +386,7 @@ def main() -> int:
     if args.dry_run:
         print("Dry run: no files written.")
     else:
-        print("Done. Restart the app (or re-seed the database) to pick up the new seasons.")
+        print("Done. Run `python -m lake.build` and restart the app to pick up the new seasons.")
         print("Then `python scripts/build_driver_stats.py` adds them to the Drivers stats cache.")
     return 0
 
