@@ -84,6 +84,8 @@ cryptography==50.0.0
     #   pyjwt
 db-dtypes==1.7.1
     # via -r requirements.in
+duckdb==2.0.1
+    # via -r requirements.in
 durationpy==0.10
     # via kubernetes
 fastapi==0.141.1
@@ -297,7 +299,9 @@ psycopg[binary]==3.3.4
 psycopg-binary==3.3.4
     # via psycopg
 pyarrow==25.0.1
-    # via db-dtypes
+    # via
+    #   -r requirements.in
+    #   db-dtypes
 pyasn1==0.6.4
     # via pyasn1-modules
 pyasn1-modules==0.4.2

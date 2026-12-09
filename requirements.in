@@ -29,6 +29,8 @@ python-dotenv>=1.0
 
 # --- Data and charts ---
 pandas>=2.1,<3
+duckdb>=1.1,<3         # the lake warehouse (lake/), data/warehouse.duckdb
+pyarrow>=15            # Parquet for the lake layers
 plotly>=5.17,<7
 kaleido>=0.2          # static image export for the PDF report
 Pillow>=10.0

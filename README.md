@@ -27,7 +27,7 @@ would have finished.
 |---|---|
 | Environment & packaging | **Python 3.13**, pip + **pip-tools** (`requirements.in` → fully pinned `requirements.txt`), python-dotenv |
 | Data sources | Kaggle mirror of the **Ergast** database (1950–2024), **Jolpica** API for 2025 onwards (`scripts/import_jolpica.py`), optional **fastf1** qualifying telemetry |
-| Storage | Seed CSVs → **MySQL 8** or **PostgreSQL** via **SQLAlchemy 2**, SQLite for local caches, **Google BigQuery** as an alternative warehouse, CSV fallback so the app always boots |
+| Storage | Seed CSVs → a versioned **DuckDB** lake (raw / staging / marts as Parquet) → **MySQL 8** or **PostgreSQL** via **SQLAlchemy 2**, SQLite for local caches, **Google BigQuery** as an alternative warehouse, CSV fallback so the app always boots |
 | Scoring & stats | **pandas**: points systems with FIA countback, per-season driver and constructor stats cached per (system, season) with data fingerprints |
 | Caching | **Redis** or database-backed head-to-head cache, in-process `lru_cache` over the loaded frames |
 | Serving | **FastAPI** + **Pydantic v2** (OpenAPI docs), uvicorn, server-rendered **Jinja2** pages with plain ES-module JavaScript and **Plotly.js** (no JS build step) |
@@ -277,6 +277,34 @@ features are left empty and the model still trains.
 > `git clone` still transfers roughly 24 MB of them. Removing them properly means
 > rewriting history, which would break every existing clone and fork, so it has
 > not been done. `git clone --depth 1` avoids the cost if you only want the code.
+
+### The data lake: raw, staging, marts in DuckDB
+
+`python -m lake.build` turns the CSVs in `data/` into three layers, each kept as
+Parquet under `data/lake/`, and loads them all into one DuckDB file,
+`data/warehouse.duckdb`. All of it stays local, like the CSVs.
+
+| Layer | Where | What |
+|---|---|---|
+| raw | `lake/raw/<table>/batch=<ts>/` | Every ingest of a CSV that changed, untouched: all text, `\N` kept, plus `_ingested_at`, `_source_file`, `_source_row`. DuckDB views `raw.<table>` read every batch. |
+| staging | `lake/staging/v=<version>/` | The latest batch, typed (`lake/schema.py`), `\N` as NULL, de-duplicated on each table's key. Same columns as the CSV, so the app reads it in place of the CSV. |
+| marts | `lake/marts/v=<version>/` | Built by `lake/sql/marts/*.sql`: `race_results` (results with race, driver, team and an FIA `classified` flag), `qualifying_laps` (one row per Q1/Q2/Q3 lap with rank and gap to the fastest), `driver_sessions` (every session two drivers can be compared in: QUALIFYING, Q1, Q2, Q3, GRID, RACE). |
+
+```bash
+python -m lake.build                  # ingest changed CSVs, rebuild, reload the warehouse
+python -m lake.build --list           # data versions on disk; * marks the current one
+python -m lake.build --rollback <id>  # make an earlier version current again
+```
+
+**Data versions.** A version id is a hash of the source CSVs' sha256 and the
+lake's own code (`lake/versioning.py`): the same data built by the same code
+always gets the same id, and a rebuild with nothing changed reuses it. Staging
+and marts are written once per version, `data/lake/versions.json` records each
+version's sources, row counts and git commit, and the newest five are kept. The
+current id is in `meta.data_version` in the warehouse.
+
+When `data/warehouse.duckdb` exists, `load_data()` reads the staging tables from
+it. Set `USE_WAREHOUSE=false` to skip it.
 
 ### Data models
 
@@ -804,8 +832,9 @@ python scripts/seed_bigquery.py --force
 
 When `BIGQUERY_DATASET` is set in the environment, `load_data()` queries BigQuery directly. If BigQuery is unconfigured or unreachable, it falls back gracefully:
 1. **Google Cloud BigQuery** (if `BIGQUERY_DATASET` is configured)
-2. **Relational Database** (MySQL or PostgreSQL via `DATABASE_URL`)
-3. **Seed CSV files** (local files in `data/`, never in git)
+2. **DuckDB warehouse** (`data/warehouse.duckdb`, built by `python -m lake.build`; `USE_WAREHOUSE=false` skips it)
+3. **Relational Database** (MySQL or PostgreSQL via `DATABASE_URL`)
+4. **Seed CSV files** (local files in `data/`, never in git)
 
 #### Google Cloud Storage (GCS) Integration
 
