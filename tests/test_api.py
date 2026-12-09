@@ -323,6 +323,7 @@ def _sample_payload(marker):
         'driver1_stats': {'avg_finish': marker, 'radar_scores': {}},
         'driver2_stats': {'avg_finish': 0, 'radar_scores': {}},
         'race_by_race': [],
+        'session_h2h': {'sessions': [], 'quali_pace': {}},
         'cumulative_chart': None,
     }
 

@@ -306,6 +306,14 @@ in the head-to-head cache keys (an answer from an older version is recomputed),
 and next to every trained model in `data/models/manifest.json`.
 `scripts/refresh.py` rebuilds the lake after each import, before retraining.
 
+The head-to-head (`/api/head-to-head`, `session_h2h` in the response) is built
+on `driver_sessions` (`h2h_sessions.py`): for each session it counts only the
+weekends where both drivers ran it, so a Q3 record never includes a weekend one
+of them missed Q3. In the race both must be classified. Qualifying pace compares
+lap times in the last part both drivers reached that weekend, because the track
+gets faster from Q1 to Q3. Without the warehouse the same frame is built from
+the CSVs.
+
 When `data/warehouse.duckdb` exists, `load_data()` reads the staging tables from
 it. Set `USE_WAREHOUSE=false` to skip it.
 

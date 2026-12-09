@@ -200,6 +200,24 @@ def load_qualifying() -> pd.DataFrame:
     return pd.DataFrame(columns=QUALIFYING_COLUMNS)
 
 
+@lru_cache(maxsize=1)
+def load_driver_sessions() -> pd.DataFrame:
+    """One row per (race, driver, session): QUALIFYING, Q1, Q2, Q3, GRID, RACE.
+
+    The lake's marts.driver_sessions when the warehouse is built, otherwise the
+    same frame assembled from results and qualifying (h2h_sessions.py).
+    """
+    import h2h_sessions
+    if _warehouse_enabled():
+        try:
+            from lake import warehouse
+            return warehouse.read_tables(['driver_sessions'], schema='marts')[0]
+        except Exception as exc:
+            logger.info(f"driver_sessions not in the warehouse ({exc.__class__.__name__}); building it")
+    results = load_data()[0]
+    return h2h_sessions.build_driver_sessions(results, load_qualifying())
+
+
 def data_version() -> Optional[str]:
     """The lake's current data version (lake/versioning.py), or None before the first build."""
     from lake import warehouse

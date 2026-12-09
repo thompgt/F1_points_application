@@ -5,10 +5,11 @@ from typing import Optional
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Query
 
+import h2h_sessions
 import scoring
 from charts import create_cumulative_points_chart
 from config import ENABLE_FASTF1_QUALI_GAP, FASTF1_AVAILABLE
-from f1_data import build_enriched_results, data_version, load_data
+from f1_data import build_enriched_results, data_version, load_data, load_driver_sessions
 from h2h_cache import h2h_cache_get, h2h_cache_put
 from middleware import get_logger
 
@@ -286,6 +287,21 @@ async def api_head_to_head(driver1_id: int, driver2_id: int, season: Optional[in
         driver1_stats = compute_stats(driver1_id)
         driver2_stats = compute_stats(driver2_id)
 
+        # Every comparable session (qualifying, Q1-Q3, grid, race), aggregated.
+        sessions = load_driver_sessions()
+        season_race_ids = (races.loc[races['year'] == int(season), 'raceId'].tolist()
+                           if season is not None else None)
+        session_h2h = h2h_sessions.compare(sessions, int(driver1_id), int(driver2_id), season_race_ids)
+        quali_by_race = h2h_sessions.per_race(sessions, int(driver1_id), int(driver2_id), season_race_ids)
+        for stats in (driver1_stats, driver2_stats):
+            # Average qualifying position from the qualifying classification, not
+            # the grid, which carries penalties. The grid stays the fallback.
+            q = sessions[(sessions['driverId'] == stats['driver_id']) & (sessions['session'] == 'QUALIFYING')]
+            if season_race_ids is not None:
+                q = q[q['raceId'].isin(season_race_ids)]
+            if not q.empty:
+                stats['avg_quali'] = round(float(q['position'].mean()), 1)
+
         def clamp01(v):
             return max(0.0, min(100.0, float(v)))
 
@@ -345,6 +361,11 @@ async def api_head_to_head(driver1_id: int, driver2_id: int, season: Optional[in
             constructor2 = row2.iloc[0].get('constructor_name') if not row2.empty else None
             grid1 = int(row1.iloc[0]['grid']) if not row1.empty and not pd.isna(row1.iloc[0].get('grid')) and float(row1.iloc[0].get('grid')) > 0 else None
             grid2 = int(row2.iloc[0]['grid']) if not row2.empty and not pd.isna(row2.iloc[0].get('grid')) and float(row2.iloc[0].get('grid')) > 0 else None
+            # Qualifying position from the qualifying classification when there is
+            # one (1994 onwards), the grid slot otherwise.
+            race_quali = quali_by_race.get(int(rid), {})
+            quali1 = race_quali.get('quali1') or grid1
+            quali2 = race_quali.get('quali2') or grid2
 
             # Determine race winner if both finished
             winner = None
@@ -380,21 +401,21 @@ async def api_head_to_head(driver1_id: int, driver2_id: int, season: Optional[in
             quali_winner = None
             quali_winner_driver = None
             quali_margin = None
-            if grid1 and grid2:
-                if grid1 < grid2:
+            if quali1 and quali2:
+                if quali1 < quali2:
                     quali_winner = driver1_stats['driver_name']
                     quali_winner_driver = 'driver1'
-                elif grid2 < grid1:
+                elif quali2 < quali1:
                     quali_winner = driver2_stats['driver_name']
                     quali_winner_driver = 'driver2'
                 else:
                     quali_winner = 'Tie'
                     quali_winner_driver = 'tie'
-                quali_margin = abs(grid1 - grid2)
-            elif grid1 and not grid2:
+                quali_margin = abs(quali1 - quali2)
+            elif quali1 and not quali2:
                 quali_winner = driver1_stats['driver_name']
                 quali_winner_driver = 'driver1'
-            elif grid2 and not grid1:
+            elif quali2 and not quali1:
                 quali_winner = driver2_stats['driver_name']
                 quali_winner_driver = 'driver2'
 
@@ -403,8 +424,12 @@ async def api_head_to_head(driver1_id: int, driver2_id: int, season: Optional[in
                 'race_name': race_name,
                 'driver1_race_position': pos1,
                 'driver2_race_position': pos2,
-                'driver1_quali_position': grid1,
-                'driver2_quali_position': grid2,
+                'driver1_quali_position': quali1,
+                'driver2_quali_position': quali2,
+                'driver1_grid': grid1,
+                'driver2_grid': grid2,
+                'quali_gap_seconds': race_quali.get('gap_s'),
+                'quali_gap_session': race_quali.get('session'),
                 'driver1_position': pos1,
                 'driver2_position': pos2,
                 'driver1_constructor': constructor1,
@@ -434,6 +459,7 @@ async def api_head_to_head(driver1_id: int, driver2_id: int, season: Optional[in
             'driver1_stats': driver1_stats,
             'driver2_stats': driver2_stats,
             'race_by_race': race_list,
+            'session_h2h': session_h2h,
             'cumulative_chart': cumulative_chart,
             'data_version': version,
         }
