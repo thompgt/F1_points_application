@@ -5,9 +5,11 @@
 #     pre-commit run --all-files         # the whole repo, as CI does
 #
 # ruff uses ruff.toml, the same rules CI enforces. detect-secrets compares
-# against .secrets.baseline: a new secret fails the commit; a false positive is
-# accepted with `detect-secrets scan --baseline .secrets.baseline` (then commit
-# the updated baseline after reviewing it with `detect-secrets audit`).
+# against .secrets.baseline: a new secret fails the commit. Mark a reviewed
+# placeholder or test value inline with `# pragma: allowlist secret` (or
+# `# pragma: allowlist nextline secret` on the line above) rather than adding it
+# to the baseline: the baseline stores file paths, and on Windows the hook
+# rewrites them with backslashes that then fail to match on Linux CI.
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.16.2

@@ -17,9 +17,11 @@ def client():
 
 def test_provider_detection():
     """Verify provider detection priority order."""
+    # pragma: allowlist nextline secret
     with patch.dict("os.environ", {"GEMINI_API_KEY": "test-gemini-key"}):
         assert cloud_llm.get_active_provider_name() == "gemini"
 
+    # pragma: allowlist nextline secret
     with patch.dict("os.environ", {"GEMINI_API_KEY": "", "OPENAI_API_KEY": "test-openai-key"}, clear=False):
         assert cloud_llm.get_active_provider_name() == "openai"
 
@@ -38,6 +40,7 @@ def test_gemini_api_success():
         ]
     }
 
+    # pragma: allowlist nextline secret
     with patch.dict("os.environ", {"GEMINI_API_KEY": "fake-api-key"}), \
          patch("requests.post", return_value=mock_response):
 
@@ -81,6 +84,7 @@ def test_fallback_to_ollama_when_cloud_fails():
     mock_ollama_resp.status_code = 200
     mock_ollama_resp.json.return_value = {"response": "Local Ollama generation succeeded."}
 
+    # pragma: allowlist nextline secret
     with patch.dict("os.environ", {"GEMINI_API_KEY": "broken-key"}), \
          patch("cloud_llm._call_gemini_api", side_effect=RuntimeError("Cloud API 403 Forbidden")), \
          patch("cloud_llm._call_vertex_ai", side_effect=RuntimeError("Vertex unconfigured")), \

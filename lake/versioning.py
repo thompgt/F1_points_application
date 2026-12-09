@@ -7,7 +7,7 @@ so the id can key caches and be recorded next to every trained model.
 
 versions.json keeps the current version and the history:
 
-    {"current": "3f9c0a1b2d4e",
+    {"current": "<12 hex chars>",
      "history": [{"version": ..., "created_at": ..., "git_sha": ...,
                   "sources": {"results": {"sha256": ..., "batch": ..., "rows": ...}, ...},
                   "marts": {"race_results": 27744, ...}}]}
