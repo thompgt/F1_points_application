@@ -35,7 +35,7 @@ would have finished.
 | Reports | **ReportLab** PDFs with Kaleido-rendered charts, BeautifulSoup scraping, **Google Cloud Storage** for persisted exports |
 | Observability | **Prometheus** metrics (`/metrics`), health / readiness / liveness probes, structured request logging and rate limiting |
 | Quality | **ruff**, **pytest** (API, scoring and stats suites), `scripts/fetch_data.py --check` data validation |
-| Delivery | **Docker**, Docker Compose (Ollama), **Google Cloud Run**, **GitHub Actions** (lint and tests on every PR and push to main; weekly dependency audit) |
+| Delivery | **Docker**, Docker Compose (Ollama), **Google Cloud Run**, **GitHub Actions** (lint and tests on every PR and push to main) |
 
 ---
 
@@ -198,7 +198,6 @@ F1_points_application/
 ├── ml/                          # Race ML: tyre store, wear model, strategy, position predictor, race-notes RAG
 ├── ruff.toml                    # Lint config (F + E)
 ├── .github/workflows/ci.yml          # Lint + tests on every PR and push to main
-├── .github/workflows/maintenance.yml # Scheduled weekly dependency audit
 ├── scripts/
 │   ├── fetch_data.py            # Verify / fetch / regenerate the datasets
 │   ├── import_jolpica.py        # Append 2025+ seasons from the Jolpica (Ergast) API
