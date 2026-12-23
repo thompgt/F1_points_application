@@ -517,3 +517,6 @@ h3 { font-weight: 700; font-size: 18px; letter-spacing: .04em; }
 }
 .team-link { color: var(--text); text-decoration: none; }
 .team-link:hover { color: var(--white); text-decoration: underline; }
+
+/* Chat: AI commentary sits apart from the engine's computed data. */
+.ai-commentary { margin-top: .6rem; padding-top: .5rem; border-top: 1px dashed currentColor; opacity: .92; }

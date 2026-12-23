@@ -91,9 +91,18 @@ async function send(message) {
         const resp = await postJSON('/api/chat', { message: text, history });
         const data = await resp.json();
         typing.remove();
-        const tool = data.tool_called ? `<div class="tool-used">Used ${esc(data.tool_called)}</div>` : '';
+        const used = (data.tool_calls || []).map((c) => c.tool).filter(Boolean);
+        const tool = used.length ? `<div class="tool-used">Used ${esc([...new Set(used)].join(', '))}</div>` : '';
         const chips = data.suggestions?.length ? chipsHtml(data.suggestions.slice(0, 3)) : '';
-        addBubble('bot', `${tool}<div>${format(data.reply)}</div>${chips}`);
+        // The engine's numbers (data_markdown) and the model's prose (commentary)
+        // are kept apart, so it is always clear which part is computed.
+        let body = `<div>${format(data.data_markdown ?? data.reply)}</div>`;
+        if (data.commentary) {
+            const removed = data.grounding?.removed_sentences
+                ? `<div class="fine">${data.grounding.removed_sentences} sentence(s) with numbers not in the data were removed.</div>` : '';
+            body += `<div class="ai-commentary"><div class="fine">Analyst commentary (AI)</div>${format(data.commentary)}${removed}</div>`;
+        }
+        addBubble('bot', `${tool}${body}${chips}`);
         history.push({ role: 'assistant', content: data.reply });
     } catch (err) {
         typing.remove();

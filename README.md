@@ -367,6 +367,22 @@ them has a fastest-lap point. Sending no `points_system` means "score it the
 modern way, modifiers included"; sending an array means "these positions, and
 nothing else".
 
+**Tool-calling chat** (`chat_agent.py`). `/api/chat` hands the model the seven
+tools registered on the FastMCP server (schemas read from FastMCP, so a new
+`@mcp.tool()` is picked up automatically) plus `search_race_notes`, and lets it
+call them for up to `CHAT_AGENT_MAX_STEPS` turns. Arguments are validated by
+each tool's own pydantic model; bad calls return an error the model can fix.
+Without a reachable model, or when it calls no tool, the keyword rules answer.
+
+**The engine's numbers are never rewritten.** The answer is two separate
+fields: `data_markdown`, rendered by code from the tool results
+(`chat_render.py`), and `commentary`, the model's prose. Before commentary is
+shown, `grounding.py` checks every number in it (digits, ordinals like P3,
+number words) against the tool results and the user's message; a sentence with
+an unsupported number is removed and `grounding.removed_sentences` says how
+many. The chat UI shows the commentary under its own "Analyst commentary (AI)"
+label.
+
 **LLM gateway** (`llm_gateway.py`). Every model call -- chat, race-notes RAG,
 season summaries, evals -- goes through one gateway, so policy lives in one
 place: provider fallback in `LLM_PROVIDER_ORDER` (Gemini API, Vertex AI,
@@ -797,7 +813,8 @@ Race ML (local data and models; each returns `{"available": false, "reason": ...
 | `GET` | `/metrics` | Prometheus exposition |
 | `GET` | `/api/docs`, `/api/redoc`, `/api/openapi.json` | API documentation |
 | `GET` / `POST` | `/mcp/sse`, `/mcp/messages/` | FastMCP Server-Sent Events (SSE) endpoints |
-| `POST` | `/api/chat` | In-browser AI assistant powered by FastMCP tools & Ollama |
+| `POST` | `/api/chat` | AI assistant: the model calls the FastMCP tools; returns engine-rendered `data_markdown`, grounded `commentary`, `tool_calls` and `data_version` |
+| `GET` | `/api/lineage` | Lineage graph of a data version (`?node=` for one table's upstream) |
 
 
 ```python
@@ -964,6 +981,8 @@ to `.env` and adjust.
 | `RATE_LIMIT_BURST` | `10` | Max requests per second per client |
 | `TRUSTED_PROXIES` | *(empty)* | Comma-separated IPs/CIDRs whose `X-Forwarded-For` the rate limiter will believe. Empty means the header is ignored entirely |
 | `LOG_FORMAT` | `json` in production, else `text` | `json` writes one JSON object per line (method, path, status, duration_ms, request_id, ...) for Cloud Logging |
+| `ENABLE_CHAT_AGENT` | `true` | Let the model call the MCP tools in `/api/chat`; `false` keeps only the keyword rules |
+| `CHAT_AGENT_MAX_STEPS` | `4` | Model turns per chat message in the tool-calling loop |
 | `ENABLE_AI_RATE_LIMITING` | `true` | Toggle the stricter limits on the AI endpoints (`/api/chat`, `/api/simulate-season`) |
 | `AI_RATE_LIMIT_PER_MINUTE` | `5` | AI requests per minute per client |
 | `AI_RATE_LIMIT_PER_DAY` | `50` | AI requests per day (UTC) per client |
