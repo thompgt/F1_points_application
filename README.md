@@ -367,6 +367,18 @@ them has a fastest-lap point. Sending no `points_system` means "score it the
 modern way, modifiers included"; sending an array means "these positions, and
 nothing else".
 
+**LLM gateway** (`llm_gateway.py`). Every model call -- chat, race-notes RAG,
+season summaries, evals -- goes through one gateway, so policy lives in one
+place: provider fallback in `LLM_PROVIDER_ORDER` (Gemini API, Vertex AI,
+OpenAI-compatible, Ollama), one retry with backoff on timeouts / 429 / 5xx, a
+per-provider circuit breaker, a response cache (memory, plus Redis when
+reachable) keyed on the prompt *and the lake's data version*, normalised tool
+calling across all four wire formats, and `f1_llm_requests_total`,
+`f1_llm_request_duration_seconds` and `f1_llm_tokens_total` metrics labelled
+by provider and purpose. The Gemini key is sent as a header, never in the URL.
+`cloud_llm.py` remains as a thin compatibility wrapper. `GET /api/llm/status`
+shows the provider order and any open circuits.
+
 **AI models**
 
 | Role | Model / component | Where |

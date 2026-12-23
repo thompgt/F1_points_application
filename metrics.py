@@ -172,20 +172,26 @@ def record_cache_event(backend: str, outcome: str, exc: Optional[BaseException] 
 
 
 # ============================================================================
-# Ollama (season simulator)
+# LLM gateway (llm_gateway.py): every model call, whatever the provider
 # ============================================================================
 
-ollama_calls_total = Counter(
-    "f1_ollama_calls_total",
-    "Calls to the local Ollama server for AI season summaries.",
-    labelnames=("outcome",),  # success | http_error | empty_response | exception
+llm_requests_total = Counter(
+    "f1_llm_requests_total",
+    "LLM gateway calls, by provider, purpose (chat, rag, season_summary, eval...) and outcome.",
+    labelnames=("provider", "purpose", "outcome"),  # success | error | cache_hit | unavailable
 )
 
-ollama_request_duration_seconds = Histogram(
-    "f1_ollama_request_duration_seconds",
-    "Latency of Ollama /api/generate calls.",
-    # A local llama3.1:8b summary is tens of seconds, not milliseconds.
-    buckets=(1, 5, 10, 20, 30, 60, 90, 120, 180),
+llm_request_duration_seconds = Histogram(
+    "f1_llm_request_duration_seconds",
+    "Latency of one successful provider call, retries included.",
+    labelnames=("provider",),
+    buckets=(0.25, 0.5, 1, 2, 4, 8, 15, 30, 60, 120),
+)
+
+llm_tokens_total = Counter(
+    "f1_llm_tokens_total",
+    "Tokens reported by the provider, by kind (input_tokens / output_tokens).",
+    labelnames=("provider", "kind"),
 )
 
 

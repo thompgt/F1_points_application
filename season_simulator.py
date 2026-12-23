@@ -3,7 +3,6 @@ Season Simulator - Uses RAG, Ollama, and web scraping to generate season summari
 """
 import os
 import io
-import time
 import requests
 from bs4 import BeautifulSoup
 import wikipediaapi
@@ -20,7 +19,6 @@ import plotly.graph_objects as go
 from datetime import datetime
 import json
 
-from metrics import ollama_calls_total, ollama_request_duration_seconds
 import cloud_llm
 from middleware import get_logger
 
@@ -231,32 +229,17 @@ Please provide:
 
 Write in an engaging, informative style suitable for a professional report."""
 
-            # Timed and counted for Prometheus: a local llama3.1:8b generation is
-            # the slowest thing this app does, and it fails in three distinct ways
-            # (server down, non-200, empty completion) that the outcome label keeps
-            # apart. The model name is deliberately not a label -- it is fixed today,
-            # and making it dynamic later would be a cardinality footgun.
-            started = time.perf_counter()
-            try:
-                # Calls Cloud LLM (Gemini 2.0 Flash / Vertex AI / OpenAI) or falls back to local Ollama
-                llm_res = cloud_llm.generate_ai_text(
-                    prompt=prompt,
-                    system_instruction="You are an expert Formula 1 racing analyst and historian.",
-                    timeout=120.0
-                )
-                if llm_res["success"] and llm_res["text"]:
-                    ollama_calls_total.labels(outcome="success").inc()
-                    return llm_res["text"]
-                else:
-                    ollama_calls_total.labels(outcome="http_error").inc()
-                    raise RuntimeError(llm_res.get("error") or "LLM generation returned empty response")
-            except RuntimeError:
-                raise
-            except Exception:
-                ollama_calls_total.labels(outcome="exception").inc()
-                raise
-            finally:
-                ollama_request_duration_seconds.observe(time.perf_counter() - started)
+            # Through the LLM gateway: provider fallback, retries, the circuit
+            # breaker and per-purpose metrics (f1_llm_*{purpose="season_summary"}).
+            llm_res = cloud_llm.generate_ai_text(
+                prompt=prompt,
+                system_instruction="You are an expert Formula 1 racing analyst and historian.",
+                timeout=120.0,
+                purpose="season_summary",
+            )
+            if llm_res["success"] and llm_res["text"]:
+                return llm_res["text"]
+            raise RuntimeError(llm_res.get("error") or "LLM generation returned empty response")
         except Exception as e:
             logger.exception(f"Error generating summary: {e}")
             return f"Error generating AI summary. Basic info: {season_year} F1 season with {len(standings_data['standings'])} drivers."
