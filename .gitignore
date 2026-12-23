@@ -53,3 +53,6 @@ htmlcov/
 dist/
 build/
 *.egg-info/
+
+# Eval run outputs (python -m evals.run)
+evals/results/

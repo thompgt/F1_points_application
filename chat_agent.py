@@ -133,6 +133,9 @@ class AgentAnswer:
     grounding: dict = field(default_factory=dict)
     provider: Optional[str] = None
     model: Optional[str] = None
+    available: bool = True        # False: no model reachable
+    final_text: str = ""          # the model's last message, before grounding
+    usage: dict = field(default_factory=dict)
 
     @property
     def reply(self) -> str:
@@ -144,6 +147,14 @@ class AgentAnswer:
 
 def answer(message: str, gateway: LLMGateway, history: Optional[list[dict]] = None,
            timeout: float = 15.0) -> Optional[AgentAnswer]:
+    """The agent's answer, or None when there is nothing from the engine to show."""
+    out = run(message, gateway, history, timeout)
+    return out if out.available and out.trace else None
+
+
+def run(message: str, gateway: LLMGateway, history: Optional[list[dict]] = None,
+        timeout: float = 15.0) -> AgentAnswer:
+    """The full agent turn, including a reply with no tool calls (evals score those)."""
     messages: list[dict] = []
     for turn in (history or [])[-6:]:
         if turn.get("role") in ("user", "assistant") and turn.get("content"):
@@ -154,11 +165,15 @@ def answer(message: str, gateway: LLMGateway, history: Optional[list[dict]] = No
     specs = tool_specs()
     trace: list[dict] = []
     final = None
+    usage = {"input_tokens": 0, "output_tokens": 0}
     for _ in range(MAX_STEPS):
         res = gateway.chat(messages, SYSTEM_PROMPT, specs, timeout=timeout, purpose="chat_agent", use_cache=False)
         if not res.success:
             logger.info("Chat agent unavailable", extra={"error": res.error})
-            return None
+            return AgentAnswer("", "", trace=[{"tool": s["tool"], "arguments": s["arguments"]} for s in trace],
+                               available=False)
+        for k in usage:
+            usage[k] += int(res.usage.get(k, 0) or 0)
         final = res
         if not res.tool_calls:
             break
@@ -173,7 +188,10 @@ def answer(message: str, gateway: LLMGateway, history: Optional[list[dict]] = No
         final = None
 
     if not trace:
-        return None  # nothing from the engine to stand on; let the rules answer
+        # Nothing from the engine to stand on: answer() hands this to the rules.
+        return AgentAnswer("", "", provider=final.provider if final else None,
+                           model=final.model if final else None, final_text=(final.text if final else "") or "",
+                           usage=usage)
 
     blocks = []
     for step in trace:
@@ -193,4 +211,6 @@ def answer(message: str, gateway: LLMGateway, history: Optional[list[dict]] = No
         grounding={**report.as_dict(), "checked": bool(commentary_raw)},
         provider=final.provider if final else None,
         model=final.model if final else None,
+        final_text=commentary_raw,
+        usage=usage,
     )

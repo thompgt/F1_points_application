@@ -383,6 +383,17 @@ an unsupported number is removed and `grounding.removed_sentences` says how
 many. The chat UI shows the commentary under its own "Analyst commentary (AI)"
 label.
 
+**LLM evals** (`evals/`). `python -m evals.run` replays `evals/cases.jsonl`
+(22 chat cases covering every tool, multi-step questions, an out-of-scope
+question and a prompt injection, plus 6 retrieval cases) against the live
+gateway and data, and writes `evals/results/<timestamp>.json`. All metrics are
+deterministic: tool accuracy, argument accuracy, answer accuracy (expected
+facts in the engine-rendered data), grounded rate (raw commentary had no
+number missing from the tool results), refusal accuracy, p50/p95 latency and
+tokens, and retrieval hit@4 / MRR. `--suite retrieval` needs no LLM;
+`--provider ollama` picks the model; `--gate` exits 1 under the thresholds in
+`evals/run.py`. The scorers are unit-tested offline in `tests/test_evals.py`.
+
 **LLM gateway** (`llm_gateway.py`). Every model call -- chat, race-notes RAG,
 season summaries, evals -- goes through one gateway, so policy lives in one
 place: provider fallback in `LLM_PROVIDER_ORDER` (Gemini API, Vertex AI,
