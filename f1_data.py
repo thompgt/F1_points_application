@@ -38,6 +38,7 @@ def _load_from_bigquery(dataset_name: str, project_id: Optional[str] = None):
     Raises if the client fails or any table is empty so the caller can fall back.
     """
     from google.cloud import bigquery
+    from lake.warehouse import csv_like
     client = bigquery.Client(project=project_id)
     frames = []
     prefix = f"`{project_id}.{dataset_name}`" if project_id else f"`{dataset_name}`"
@@ -47,7 +48,9 @@ def _load_from_bigquery(dataset_name: str, project_id: Optional[str] = None):
         df = query_job.to_dataframe()
         if df.empty:
             raise ValueError(f"BigQuery table '{table}' is empty")
-        frames.append(df)
+        # Published from the lake's staging Parquet (lake/bigquery.py), so give
+        # it the same CSV-shaped dtypes the warehouse path does.
+        frames.append(csv_like(df))
     return frames
 
 

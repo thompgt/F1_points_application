@@ -3,6 +3,7 @@
     python -m lake.build                     # ingest changed CSVs, transform, load data/warehouse.duckdb
     python -m lake.build --rollback <id>     # make an earlier data version current again
     python -m lake.build --list              # the data versions on disk
+    python -m lake.build --publish-bigquery --project <id>   # then load it into BigQuery (lake/bigquery.py)
 
 Steps:
 
@@ -183,6 +184,10 @@ def main(argv=None) -> int:
     parser.add_argument("--rollback", metavar="VERSION")
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--force", action="store_true", help="rebuild staging and marts even if the version exists")
+    parser.add_argument("--publish-bigquery", action="store_true",
+                        help="after building, load the current version into BigQuery (lake/bigquery.py)")
+    from lake import bigquery as bq
+    bq.add_arguments(parser)
     args = parser.parse_args(argv)
     paths = Paths.default()
     if args.list:
@@ -202,6 +207,8 @@ def main(argv=None) -> int:
     for name, n in result["marts"].items():
         print(f"mart     {name:<22} {n} rows")
     print(f"warehouse {paths.warehouse}")
+    if args.publish_bigquery:
+        return bq.run(args)
     return 0
 
 

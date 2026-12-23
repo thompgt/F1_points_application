@@ -152,8 +152,8 @@ implementation, not a copy per entry point.)*
 ```mermaid
 flowchart LR
     A[F1 seed CSVs<br/>results, races, drivers,<br/>seasons, constructors,<br/>driver_standings]
-    A -- scripts/seed_bigquery.py --> BQ[(Google Cloud BigQuery<br/>f1_points dataset)]
-    A -- python -m lake.build --> B[(DuckDB warehouse<br/>bronze / silver / gold)]
+    A -- python -m lake.build --> B[(Parquet lake + DuckDB warehouse<br/>bronze / silver / gold)]
+    B -- python -m lake.bigquery --> BQ[(Google Cloud BigQuery<br/>f1_points + f1_points_marts)]
     A -- scripts/sync_gcs.py --> GCS[(Cloud Storage GCS<br/>reports & datasets)]
     BQ -. BigQuery loader .-> C[load_data<br/>lru_cache]
     B -- staging tables --> C
@@ -847,7 +847,27 @@ The application includes a [FastMCP](https://github.com/jlowin/fastmcp) server (
 
 The repository supports **Google Cloud BigQuery** as a serverless analytical data warehouse for historical F1 data, and **Google Cloud Storage (GCS)** for persistent report retention and secure v4 Signed URLs.
 
-#### Seeding BigQuery
+#### Publishing the lake to BigQuery (recommended)
+
+The analytics path is **CSV → Parquet lake → DuckDB warehouse → BigQuery**.
+`lake/bigquery.py` loads the current data version's own Parquet files, so
+BigQuery and the local warehouse never disagree for a version:
+
+```bash
+python -m lake.bigquery --project my-gcp-project-id --dry-run   # list what would load
+python -m lake.bigquery --project my-gcp-project-id             # staging -> f1_points, marts -> f1_points_marts
+python -m lake.build --publish-bigquery --project my-gcp-project-id  # build, then publish
+```
+
+Each table is loaded from Parquet with `WRITE_TRUNCATE`, labelled
+`data_version=<id>`, and skipped on re-runs when it is already at that version
+(`--force-publish` reloads). Every publish is appended to
+`f1_points._data_versions` and added to the version's lineage graph, so
+`GET /api/lineage?node=bigquery:<project>.f1_points_marts.race_results` traces
+a BigQuery table back to the source CSVs. `BIGQUERY_LOCATION` (default `EU`)
+sets the dataset region.
+
+#### Seeding BigQuery from CSVs (legacy)
 
 `scripts/seed_bigquery.py` creates the BigQuery dataset (`f1_points`), builds strongly-typed tables with clustering (`raceId`, `driverId`, `constructorId`), and loads the datasets:
 
@@ -918,7 +938,8 @@ to `.env` and adjust.
 | `DATABASE_URL` | `sqlite:///cache.db` | Cache database (head-to-head answers, driver stats). SQLite or PostgreSQL/Supabase; MySQL URLs are ignored with a warning |
 | `CACHE_DB_URL` | — | Fallback used if `DATABASE_URL` is unset |
 | `GCP_PROJECT_ID` | — | Google Cloud project ID for BigQuery & GCS integration |
-| `BIGQUERY_DATASET` | — | BigQuery analytical dataset (e.g. `f1_points`) |
+| `BIGQUERY_DATASET` | — | BigQuery analytical dataset (e.g. `f1_points`); also the default target of `python -m lake.bigquery` |
+| `BIGQUERY_LOCATION` | `EU` | Region for datasets `lake.bigquery` creates |
 | `GCS_BUCKET_NAME` | — | GCS bucket name for archiving simulation reports and signed URLs |
 | `GCS_SIGNED_URL_EXPIRATION_MINUTES` | `60` | Duration in minutes before generated GCS signed URLs expire |
 | `DATA_DIR` | `data` | Directory holding every dataset (seed CSVs, lap times, tyre.db); relative paths are from the repo root |
