@@ -399,9 +399,9 @@ shows the provider order and any open circuits.
 
 | Role | Model / component | Where |
 |---|---|---|
-| Text generation | `llama3.1:8b` via Ollama — fixed in code as `FIXED_OLLAMA_MODEL`, not user-selectable from the UI | `routers/simulation.py`, called through `POST {OLLAMA_BASE_URL}/api/generate` |
-| Vector store + embeddings | ChromaDB in-memory client, collection `f1_seasons`, using Chroma's default embedding function | `season_simulator.py` |
-| Retrieval corpus | Wikipedia season pages (`wikipedia-api`); the page summary is stored as a document in the Chroma collection and queried for context | `season_simulator.py` |
+| Text generation | Whichever provider the LLM gateway selects (`LLM_PROVIDER_ORDER`; Ollama `llama3.1:8b` locally) | `llm_gateway.py`, called with `purpose="season_summary"` |
+| Vector store + embeddings | ChromaDB **persistent** client at `data/rag/chroma` (`CHROMA_PATH`), collection `f1_season_chunks`, Chroma's default embedding function | `season_simulator.py` |
+| Retrieval corpus | Wikipedia season pages (`wikipedia-api`), chunked by section (~1,200 chars, 200 overlap, references dropped), fetched once per season and kept; the top 5 chunks for the season go into the prompt as numbered excerpts | `season_simulator.py` |
 | Optional telemetry source | `fastf1` for qualifying-gap data in head-to-head (off by default) | `routers/head_to_head.py`, `ENABLE_FASTF1_QUALI_GAP` |
 
 ---
@@ -716,9 +716,13 @@ python -m ml.race_rag          # race-notes index -> data/rag/index.joblib (afte
   calibration was worse: two seasons hold too few winners for a step function.
   Shown as the Win / Podium / Points columns of "Expected vs actual".
 - **Race-notes RAG** (`ml/race_rag.py`). One note per race and season written
-  from the CSVs, retrieved with character n-gram TF-IDF (local, no embedding
-  download) and answered by the configured LLM (Gemini, Vertex, OpenAI or
-  Ollama, see `cloud_llm.py`). Questions about pole, fastest lap, tyres,
+  from the warehouse (CSV fallback), retrieved by **hybrid search** -- word
+  TF-IDF (unigrams + bigrams) and character n-gram TF-IDF fused by reciprocal
+  rank, with a year in the question filtering to that season -- and answered by
+  the LLM gateway with numbered `[n]` citations. The index records the data
+  version it was built from and answers report `stale: true` when the
+  warehouse has moved on (`scripts/refresh.py` rebuilds it). In the chat it is
+  also offered to the model as the `search_race_notes` tool. Questions about pole, fastest lap, tyres,
   strategy, retirements, podiums or places gained go to it in the chat; with
   no LLM reachable the chat shows the matching notes.
 
