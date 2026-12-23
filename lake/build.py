@@ -29,7 +29,7 @@ import duckdb
 
 import lake
 import safe_io
-from lake import raw, staging, versioning
+from lake import lineage, raw, staging, versioning
 from lake.raw import _sql_path
 from lake.schema import BY_NAME, TABLES
 
@@ -68,6 +68,10 @@ class Paths:
     def marts(self, version: str) -> Path:
         return self.lake_dir / "marts" / f"v={version}"
 
+    @property
+    def lineage(self) -> Path:
+        return self.lake_dir / "lineage"
+
 
 def mart_files() -> list[tuple[str, Path]]:
     """(mart name, sql file) in build order; ``01_race_results.sql`` -> ``race_results``."""
@@ -87,7 +91,7 @@ def transform(paths: Paths, version: str) -> dict[str, int]:
     """Build staging and marts for ``version`` as Parquet. Returns mart row counts."""
     con = duckdb.connect()
     try:
-        staging.build(con, paths.raw, paths.staging(version))
+        staging_counts = staging.build(con, paths.raw, paths.staging(version))
         for name, columns in EMPTY_FALLBACKS.items():
             con.execute(f"CREATE TABLE IF NOT EXISTS staging.{name} ({columns})")
         con.execute("CREATE SCHEMA marts")
@@ -101,8 +105,16 @@ def transform(paths: Paths, version: str) -> dict[str, int]:
     finally:
         con.close()
     (paths.marts(version) / DONE_MARKER).write_text(json.dumps(counts))
-    (paths.staging(version) / DONE_MARKER).touch()
+    (paths.staging(version) / DONE_MARKER).write_text(json.dumps(staging_counts))
     return counts
+
+
+def _staging_counts(paths: Paths, version: str) -> dict[str, int]:
+    """Row counts staging recorded for ``version`` (empty for builds made before lineage)."""
+    try:
+        return json.loads((paths.staging(version) / DONE_MARKER).read_text() or "{}")
+    except (OSError, ValueError):
+        return {}
 
 
 def is_built(paths: Paths, version: str) -> bool:
@@ -127,6 +139,9 @@ def assemble(paths: Paths, version: str) -> None:
                 con.execute(f"CREATE TABLE {layer}.{parquet.stem} AS "
                             f"SELECT * FROM read_parquet('{_sql_path(parquet)}', hive_partitioning = false)")
         con.execute("CREATE TABLE meta.data_version AS SELECT ? AS version, now() AS loaded_at", [version])
+        graph = lineage.read(paths.lineage, version)
+        if graph is not None:
+            lineage.load_into(con, graph)
     finally:
         con.close()
     # Retried: on Windows the swap fails while the app has the old file open.
@@ -144,11 +159,15 @@ def build(paths: Optional[Paths] = None, batch: Optional[str] = None, force: boo
     version = versioning.compute_version(sources)
     rebuilt = force or not is_built(paths, version)
     marts = transform(paths, version) if rebuilt else json.loads((paths.marts(version) / DONE_MARKER).read_text())
+    graph = lineage.build_graph(version, report, sources, _staging_counts(paths, version), marts,
+                                mart_files(), git_sha=versioning._git_sha())
+    lineage.write(paths.lineage, graph)
     assemble(paths, version)
     versioning.record(paths.versions, version, sources, marts)
     for layer in ("staging", "marts"):
         versioning.prune(paths.versions, paths.lake_dir / layer)
-    return {"version": version, "rebuilt": rebuilt, "raw": report, "marts": marts}
+    return {"version": version, "rebuilt": rebuilt, "raw": report, "marts": marts,
+            "lineage": str(lineage.path_for(paths.lineage, version))}
 
 
 def rollback(version: str, paths: Optional[Paths] = None) -> None:

@@ -6,6 +6,7 @@ The medallion layers: raw is bronze, staging is silver, marts is gold.
     data/lake/staging/v=<version>/<table>.parquet      typed, NULLs fixed, de-duplicated on the key
     data/lake/marts/v=<version>/<table>.parquet        what the app and the models read
     data/lake/versions.json                            the data versions and which one is current
+    data/lake/lineage/<version>.json                   source -> raw -> staging -> marts -> app graph
     data/warehouse.duckdb                              schemas raw, staging, marts over the current version
 
 Build it with ``python -m lake.build``. See lake/build.py.

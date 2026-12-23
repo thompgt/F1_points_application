@@ -251,6 +251,24 @@ async def data_version_info():
     }
 
 
+@router.get("/api/lineage")
+async def lineage_info(version: str | None = None, node: str | None = None):
+    """The lineage graph of a data version (default: current).
+
+    With ``node`` (e.g. ``marts:driver_sessions``) returns only what that node
+    was derived from, nearest first.
+    """
+    from fastapi import HTTPException
+    from lake import LAKE_DIR, VERSIONS_PATH, lineage, versioning
+    version = version or versioning.current(VERSIONS_PATH)
+    graph = lineage.read(LAKE_DIR / "lineage", version) if version else None
+    if graph is None:
+        raise HTTPException(status_code=404, detail="No lineage recorded; run python -m lake.build")
+    if node:
+        return {"version": version, "node": node, "upstream": lineage.upstream(graph, node)}
+    return graph
+
+
 @router.get("/health/detailed", response_model=DetailedHealthStatus)
 async def detailed_health_check():
     """

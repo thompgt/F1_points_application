@@ -300,6 +300,16 @@ in the head-to-head cache keys (an answer from an older version is recomputed),
 and next to every trained model in `data/models/manifest.json`.
 `scripts/refresh.py` rebuilds the lake after each import, before retraining.
 
+**Lineage.** Each build also writes `data/lake/lineage/<version>.json`
+(`lake/lineage.py`): a graph from every source CSV (sha256) through its raw
+batch, staging table and the marts that read it, to the warehouse table and the
+app functions that load it. Mart dependencies are parsed from the model SQL, so
+a new join shows up without editing a list. The graph is also loaded into the
+warehouse as `meta.lineage_nodes` / `meta.lineage_edges`, served at
+`GET /api/lineage` (`?node=marts:driver_sessions` returns just its upstream),
+and every `/api/*` response carries an `X-Data-Version` header naming the
+version it was computed from. BigQuery publishes add their tables to the graph.
+
 The head-to-head (`/api/head-to-head`, `session_h2h` in the response) is built
 on `driver_sessions` (`h2h_sessions.py`): for each session it counts only the
 weekends where both drivers ran it, so a Q3 record never includes a weekend one

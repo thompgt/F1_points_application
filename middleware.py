@@ -322,6 +322,41 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
 
 # ============================================================================
+# Data Version Middleware (runtime lineage)
+# ============================================================================
+
+class DataVersionMiddleware(BaseHTTPMiddleware):
+    """Stamp every /api response with the data version it was computed from.
+
+    The version keys lake/lineage/<version>.json, so any number a client saw can
+    be traced back to the exact source files and transforms behind it. Read at
+    most every ``ttl`` seconds: versions.json only changes on a lake build.
+    """
+
+    def __init__(self, app: FastAPI, ttl: float = 30.0):
+        super().__init__(app)
+        self.ttl = ttl
+        self._cached: tuple[float, Optional[str]] = (0.0, None)
+
+    def _version(self) -> Optional[str]:
+        at, version = self._cached
+        if time.monotonic() - at > self.ttl:
+            try:
+                from lake import warehouse
+                version = warehouse.data_version()
+            except Exception:
+                version = None
+            self._cached = (time.monotonic(), version)
+        return version
+
+    async def dispatch(self, request: Request, call_next: Callable) -> Response:
+        response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers["X-Data-Version"] = self._version() or "unversioned"
+        return response
+
+
+# ============================================================================
 # Security Headers Middleware
 # ============================================================================
 
@@ -376,10 +411,13 @@ def add_middleware_stack(app: FastAPI, config: Optional[dict] = None):
             trusted_proxies=config.get('trusted_proxies'),
         )
     
-    # 3. Request logging
+    # 3. Data version stamp (runtime lineage)
+    app.add_middleware(DataVersionMiddleware)
+
+    # 4. Request logging
     app.add_middleware(RequestLoggingMiddleware)
     
-    # 4. Error handling (innermost - catches all errors)
+    # 5. Error handling (innermost - catches all errors)
     app.add_middleware(ErrorHandlerMiddleware)
     
     logger.info("Middleware stack initialized")
