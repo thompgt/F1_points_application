@@ -8,9 +8,8 @@ import ipaddress
 import logging
 import uuid
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Callable, Optional
-from collections import defaultdict
 
 from fastapi import FastAPI, Request, Response, HTTPException
 from fastapi.responses import JSONResponse
@@ -226,17 +225,17 @@ def resolve_client_id(request: Request, trusted_proxies) -> str:
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
-    """
-    Simple in-memory rate limiting middleware.
+    """Per-client burst / per-minute / per-hour limits on fixed windows.
 
-    Two caveats worth knowing before relying on this in production:
+    Counters go through rate_limit_store.CounterStore: Redis when it is
+    reachable, so every instance and worker shares one budget per client, and a
+    bounded in-memory dict otherwise. The old version kept a list of timestamps
+    per client in two defaultdicts that only ever grew; a stream of distinct
+    client ids could exhaust memory, and N workers allowed N times the limit.
 
-    * Counters are per-process. Run four uvicorn workers and the effective limit
-      is four times what is configured. Moving the buckets into Redis would fix
-      it; Redis is an optional dependency here, so this has not been done.
-    * The limiter is only as trustworthy as TRUSTED_PROXIES. Deployed behind a
-      load balancer with that unset, every request appears to come from the load
-      balancer and shares one bucket.
+    The limiter is only as trustworthy as TRUSTED_PROXIES. Deployed behind a
+    load balancer with that unset, every request appears to come from the load
+    balancer and shares one bucket.
     """
 
     def __init__(
@@ -246,67 +245,41 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         requests_per_hour: int = 1000,
         burst_limit: int = 10,
         trusted_proxies: Optional[str] = None,
+        store=None,
     ):
         super().__init__(app)
+        from rate_limit_store import CounterStore, default_redis_client
+
         self.requests_per_minute = requests_per_minute
         self.requests_per_hour = requests_per_hour
         self.burst_limit = burst_limit
         self.trusted_proxies = _parse_trusted_proxies(trusted_proxies)
-
-        # In-memory storage (use Redis in production)
-        self.minute_requests: dict = defaultdict(list)
-        self.hour_requests: dict = defaultdict(list)
+        self.store = store if store is not None else CounterStore(default_redis_client())
 
     def _get_client_id(self, request: Request) -> str:
         return resolve_client_id(request, self.trusted_proxies)
 
-    def _cleanup_old_requests(self, client_id: str, current_time: float):
-        """Remove expired request timestamps."""
-        minute_ago = current_time - 60
-        hour_ago = current_time - 3600
-        
-        self.minute_requests[client_id] = [
-            t for t in self.minute_requests[client_id] if t > minute_ago
-        ]
-        self.hour_requests[client_id] = [
-            t for t in self.hour_requests[client_id] if t > hour_ago
-        ]
+    def _check_rate_limit(self, client_id: str) -> tuple[bool, Optional[str], Optional[int], int]:
+        """Count this request in every window and report the first limit it breaks.
 
-    def _check_rate_limit(self, client_id: str) -> tuple[bool, Optional[str], Optional[int]]:
+        Returns: (is_allowed, error_message, retry_after_seconds, minute_count)
         """
-        Check if request should be rate limited.
-        Returns: (is_allowed, error_message, retry_after_seconds)
-        """
-        current_time = time.time()
-        self._cleanup_old_requests(client_id, current_time)
-        
-        minute_count = len(self.minute_requests[client_id])
-        hour_count = len(self.hour_requests[client_id])
-        
         # Rejections are counted by *which* limit tripped, not by client -- a
         # per-client label would be attacker-controlled unbounded cardinality.
-
-        # Check burst limit (requests in last second)
-        recent = [t for t in self.minute_requests[client_id] if t > current_time - 1]
-        if len(recent) >= self.burst_limit:
-            rate_limit_rejections_total.labels(limit="burst").inc()
-            return False, "Burst limit exceeded", 1
-
-        # Check per-minute limit
-        if minute_count >= self.requests_per_minute:
-            oldest = min(self.minute_requests[client_id])
-            retry_after = int(60 - (current_time - oldest)) + 1
-            rate_limit_rejections_total.labels(limit="per_minute").inc()
-            return False, "Rate limit exceeded (per minute)", retry_after
-
-        # Check per-hour limit
-        if hour_count >= self.requests_per_hour:
-            oldest = min(self.hour_requests[client_id])
-            retry_after = int(3600 - (current_time - oldest)) + 1
-            rate_limit_rejections_total.labels(limit="per_hour").inc()
-            return False, "Rate limit exceeded (per hour)", retry_after
-        
-        return True, None, None
+        checks = (
+            ("burst", 1, self.burst_limit, "Burst limit exceeded"),
+            ("per_minute", 60, self.requests_per_minute, "Rate limit exceeded (per minute)"),
+            ("per_hour", 3600, self.requests_per_hour, "Rate limit exceeded (per hour)"),
+        )
+        minute_count = 0
+        for name, window, limit, message in checks:
+            count, reset = self.store.hit(f"rl:{name}", client_id, window)
+            if name == "per_minute":
+                minute_count = count
+            if count > limit:
+                rate_limit_rejections_total.labels(limit=name).inc()
+                return False, message, reset, minute_count
+        return True, None, None, minute_count
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
         # Skip rate limiting for health checks and static assets. A single page
@@ -314,12 +287,12 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         # burst limit rejected the page's own API calls on a cold load.
         if request.url.path in ["/health", "/ready", "/api/health"] or request.url.path.startswith("/static/"):
             return await call_next(request)
-        
+
         client_id = self._get_client_id(request)
         current_time = time.time()
-        
-        is_allowed, error_msg, retry_after = self._check_rate_limit(client_id)
-        
+
+        is_allowed, error_msg, retry_after, minute_count = self._check_rate_limit(client_id)
+
         if not is_allowed:
             logger.warning(
                 f"Rate limit exceeded for {client_id}: {error_msg}",
@@ -332,24 +305,19 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                     "detail": error_msg,
                     "status_code": 429,
                     "retry_after": retry_after,
-                    "timestamp": datetime.utcnow().isoformat()
+                    "timestamp": datetime.now(timezone.utc).isoformat()
                 }
             )
             response.headers["Retry-After"] = str(retry_after)
             return response
-        
-        # Record request
-        self.minute_requests[client_id].append(current_time)
-        self.hour_requests[client_id].append(current_time)
-        
-        # Add rate limit headers to response
+
         response = await call_next(request)
-        
-        minute_remaining = self.requests_per_minute - len(self.minute_requests[client_id])
+
         response.headers["X-RateLimit-Limit"] = str(self.requests_per_minute)
-        response.headers["X-RateLimit-Remaining"] = str(max(0, minute_remaining))
-        response.headers["X-RateLimit-Reset"] = str(int(current_time) + 60)
-        
+        response.headers["X-RateLimit-Remaining"] = str(max(0, self.requests_per_minute - minute_count))
+        response.headers["X-RateLimit-Reset"] = str(int(current_time) - int(current_time) % 60 + 60)
+        response.headers["X-RateLimit-Backend"] = self.store.backend
+
         return response
 
 

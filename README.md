@@ -85,8 +85,10 @@ implementation, not a copy per entry point.)*
   selections (max 50), cross-field model validators (e.g. head-to-head rejects
   comparing a driver with themselves), and string sanitisation.
 - **Custom ASGI middleware stack** (`middleware.py`): error handling, structured
-  request logging, an in-memory per-client rate limiter (per-second burst,
-  per-minute and per-hour buckets) and security headers.
+  request logging, a per-client rate limiter (per-second burst, per-minute and
+  per-hour fixed windows) and security headers. Counters live in Redis when
+  `REDIS_URL` is reachable, so every instance shares one budget, and fall back
+  to a bounded in-memory store (`rate_limit_store.py`) otherwise.
 - **AI cost guard** (`ai_rate_limit.py`): stricter per-minute and per-day limits
   on the endpoints that call a model, plus a daily total across all users,
   counted in Redis so every instance shares them.
@@ -912,7 +914,8 @@ to `.env` and adjust.
 | `DATA_DIR` | `data` | Directory holding every dataset (seed CSVs, lap times, tyre.db); relative paths are from the repo root |
 | `REDIS_URL` | `redis://localhost:6379/0` | Optional Redis cache for head-to-head responses |
 | `H2H_CACHE_TTL_SECONDS` | `3600` | Age at which a cached head-to-head answer is refused, in both Redis and SQL |
-| `ENABLE_RATE_LIMITING` | `true` | Toggle the in-memory rate limiter |
+| `ENABLE_RATE_LIMITING` | `true` | Toggle the general rate limiter (Redis-backed when `REDIS_URL` is reachable) |
+| `RATE_LIMIT_MAX_KEYS` | `50000` | Cap on live counters the in-memory fallback keeps before evicting |
 | `RATE_LIMIT_PER_MINUTE` | `60` | Requests per minute per client |
 | `RATE_LIMIT_PER_HOUR` | `1000` | Requests per hour per client |
 | `RATE_LIMIT_BURST` | `10` | Max requests per second per client |

@@ -20,7 +20,6 @@ for a cost guard and keeps Redis to one INCR per cap.
 from __future__ import annotations
 
 import os
-import threading
 import time
 from dataclasses import dataclass
 
@@ -28,6 +27,7 @@ from fastapi import HTTPException, Request
 
 from h2h_cache import REDIS_CLIENT
 from metrics import rate_limit_rejections_total
+from rate_limit_store import CounterStore
 from middleware import _parse_trusted_proxies, get_logger, resolve_client_id
 
 logger = get_logger("ai_rate_limit")
@@ -49,47 +49,14 @@ def _caps_from_env() -> list[Cap]:
     ]
 
 
-class _MemoryCounter:
-    """Fixed-window counters in this process, pruned as windows expire."""
-
-    def __init__(self):
-        self._counts: dict[str, tuple[int, float]] = {}
-        self._lock = threading.Lock()
-
-    def incr(self, key: str, ttl: int) -> int:
-        now = time.time()
-        with self._lock:
-            if len(self._counts) > 10_000:
-                self._counts = {k: v for k, v in self._counts.items() if v[1] > now}
-            count, expires = self._counts.get(key, (0, now + ttl))
-            if expires <= now:
-                count, expires = 0, now + ttl
-            self._counts[key] = (count + 1, expires)
-            return count + 1
-
-
 class AIRateLimiter:
     def __init__(self, caps: list[Cap], redis_client=None, trusted_proxies: str | None = None):
         self.caps = caps
-        self.redis = redis_client
-        self.memory = _MemoryCounter()
+        self.store = CounterStore(redis_client)
         self.trusted_proxies = _parse_trusted_proxies(trusted_proxies)
 
     def _incr(self, key: str, ttl: int) -> int:
-        if self.redis is not None:
-            try:
-                pipe = self.redis.pipeline()
-                pipe.incr(key)
-                # The window start is part of the key, so refreshing the
-                # expiry on every hit never stretches a window.
-                pipe.expire(key, ttl)
-                return int(pipe.execute()[0])
-            except Exception as exc:
-                # Don't let a Redis outage take the AI features down with it:
-                # fall back to this process's own count.
-                logger.warning("AI rate limit: Redis unavailable, counting in memory",
-                               extra={"error": str(exc)})
-        return self.memory.incr(key, ttl)
+        return self.store.incr(key, ttl)
 
     def check(self, request: Request) -> None:
         """Count this request against every cap; raise 429 if one is exceeded.
