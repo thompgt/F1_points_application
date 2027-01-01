@@ -1,5 +1,7 @@
 # F1 Points Calculator
 
+## About
+
 Recalculate any Formula 1 season from 1950 onwards under a different points
 system — modern, historical, or fully custom — and see how the championship
 would have finished.
