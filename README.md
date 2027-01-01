@@ -937,7 +937,7 @@ When `BIGQUERY_DATASET` is set in the environment, `load_data()` queries BigQuer
 
 In cloud environments such as Cloud Run, container filesystems are ephemeral (in-memory tmpfs) and vanish when instances scale to zero. To ensure generated PDF season reports are permanently retained and fast to download, the application integrates directly with Google Cloud Storage:
 
-- **Automatic Upload & Caching**: When `POST /api/simulate-season` runs, pre-existing reports in GCS (`gs://<bucket>/season_reports/F1_Season_<year>_<system>.pdf`) are returned instantly without expensive LLM re-generation (bypassable with `"force_regenerate": true`). Newly generated PDFs are uploaded to GCS asynchronously.
+- **Automatic Upload & Caching**: When `POST /api/simulate-season` runs, pre-existing reports in GCS (`gs://<bucket>/season_reports/F1_Season_<year>_<system>_<key>.pdf`) are returned instantly without expensive LLM re-generation (bypassable with `"force_regenerate": true`). `<key>` hashes the full scoring rules and the season's data, so two custom systems never share a report and an in-progress season gets a new one after each import. A report whose AI summary failed is returned but never cached. Newly generated PDFs are uploaded to GCS asynchronously.
 - **Time-Limited Signed URLs**: `GET /api/reports/{filename}/url` issues v4 Signed URLs allowing direct, secure browser downloads from Google Cloud Storage without proxying megabytes through the web container.
 - **Report Inventory & FastMCP**: `GET /api/reports` and MCP tools `list_available_season_reports` / `get_season_report_url` allow users and AI assistants to discover and download stored reports.
 - **CLI Sync Utility**:

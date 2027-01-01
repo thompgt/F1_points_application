@@ -3,11 +3,12 @@ Season Simulator - Uses RAG, Ollama, and web scraping to generate season summari
 """
 import os
 import io
+import tempfile
 import requests
 from bs4 import BeautifulSoup
 import wikipediaapi
 import chromadb
-from typing import List, Dict, Optional
+from typing import List, Dict, NamedTuple, Optional
 from PIL import Image
 from reportlab.lib.pagesizes import letter
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Image as RLImage, PageBreak, Table, TableStyle
@@ -249,8 +250,8 @@ class SeasonSimulator:
                                season_year: int, 
                                standings_data: Dict,
                                points_system: str,
-                               wikipedia_context: str) -> str:
-        """Generate AI summary using Ollama."""
+                               wikipedia_context: str) -> Optional[str]:
+        """Generate AI summary using Ollama, or None when no provider answered."""
         try:
             # Prepare standings text
             top_drivers = standings_data['standings'][:10]
@@ -292,7 +293,7 @@ Write in an engaging, informative style suitable for a professional report."""
             raise RuntimeError(llm_res.get("error") or "LLM generation returned empty response")
         except Exception as e:
             logger.exception(f"Error generating summary: {e}")
-            return f"Error generating AI summary. Basic info: {season_year} F1 season with {len(standings_data['standings'])} drivers."
+            return None
     
     def create_pdf_report(self,
                          season_year: int,
@@ -443,13 +444,20 @@ Write in an engaging, informative style suitable for a professional report."""
             return False
 
 
+class SeasonReport(NamedTuple):
+    """A generated PDF, and whether it may be cached and served again."""
+    path: str
+    cacheable: bool
+
+
 def simulate_season(season_year: int, 
                    standings_data: Dict,
                    points_system_name: str,
                    chart_json_strings: Dict,
                    ollama_base_url: str,
                    ollama_model: str,
-                   output_dir: str = "exports") -> Optional[str]:
+                   output_filename: str,
+                   output_dir: str = "exports") -> Optional[SeasonReport]:
     """
     Main function to simulate season and generate PDF
     
@@ -460,10 +468,13 @@ def simulate_season(season_year: int,
         chart_json_strings: Dictionary with chart JSONs
         ollama_base_url: Ollama HTTP base URL (e.g. http://localhost:11434)
         ollama_model: Ollama model name (e.g. llama3.1:8b)
+        output_filename: File name of the cached PDF (f1_data.report_blob_name)
         output_dir: Directory to save the PDF
     
     Returns:
-        Path to generated PDF or None if failed
+        The generated report or None if failed. Without an AI summary it is written
+        to a temporary file outside output_dir, so it is never cached; the caller
+        deletes it.
     """
     try:
         # Create output directory if it doesn't exist
@@ -485,14 +496,22 @@ def simulate_season(season_year: int,
             wikipedia_context
         )
         
+        cacheable = ai_summary is not None
+        if not cacheable:
+            ai_summary = (f"Error generating AI summary. Basic info: {season_year} F1 season "
+                          f"with {len(standings_data['standings'])} drivers.")
+        
         # Scrape images
         logger.info("Scraping season images...")
         image_urls = simulator.scrape_season_images(season_year, max_images=3)
         
         # Generate PDF
         logger.info("Creating PDF report...")
-        output_filename = f"F1_Season_{season_year}_{points_system_name.replace(' ', '_')}.pdf"
-        output_path = os.path.join(output_dir, output_filename)
+        if cacheable:
+            output_path = os.path.join(output_dir, output_filename)
+        else:
+            fd, output_path = tempfile.mkstemp(prefix="f1_season_report_", suffix=".pdf")
+            os.close(fd)
         
         success = simulator.create_pdf_report(
             season_year,
@@ -506,8 +525,10 @@ def simulate_season(season_year: int,
         
         if success:
             logger.info(f"PDF generated successfully: {output_path}")
-            return output_path
+            return SeasonReport(output_path, cacheable)
         else:
+            if not cacheable:
+                os.unlink(output_path)
             return None
             
     except Exception as e:
