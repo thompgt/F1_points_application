@@ -317,3 +317,13 @@ def test_refresh_retrains_a_model_from_before_walk_forward(monkeypatch):
     monkeypatch.setattr(refresh, "_promote", lambda name, *a: live.update(position={"data_fingerprint": a[-2]}) or "promoted")
     assert refresh.refresh_position_model(force=False) == "promoted"
     assert refresh.refresh_position_model(force=False) == "unchanged data, skipped"
+
+
+def test_walk_forward_copes_with_a_feature_that_starts_later():
+    """Qualifying times begin in 1994: the first fits see nothing but NaN in those columns."""
+    from ml import position_model
+
+    frame = _position_frame(years=range(2010, 2013))
+    frame.loc[frame["year"] < 2012, "quali_gap_pole_pct"] = np.nan
+    predicted = position_model.walk_forward(frame)
+    assert all(len(predicted[r]) == 20 for r in frame.loc[frame["year"] > 2010, "raceId"].unique())

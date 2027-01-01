@@ -141,7 +141,9 @@ def walk_forward(df: pd.DataFrame) -> dict[int, dict[int, float]]:
     out: dict[int, dict[int, float]] = {int(race_id): {} for race_id in df["raceId"].unique()}
     for year in sorted(df["year"].unique())[1:]:
         before, season = df[df["year"] < year], df[df["year"] == year]
-        predicted = _model().fit(before[FEATURES], before["finish_frac"]).predict(season[FEATURES])
+        # A feature with no values yet (qualifying times start in 1994) cannot be fitted on.
+        used = [f for f in FEATURES if before[f].nunique() > 1]
+        predicted = _model().fit(before[used], before["finish_frac"]).predict(season[used])
         for race_id, driver_id, frac in zip(season["raceId"], season["driverId"], predicted):
             out[int(race_id)][int(driver_id)] = float(frac)
     return out
