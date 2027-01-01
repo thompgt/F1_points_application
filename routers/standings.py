@@ -4,6 +4,7 @@ import pandas as pd
 from fastapi import APIRouter, HTTPException
 
 import metrics
+import driver_stats
 import scoring
 from charts import (
     create_constructors_cumulative_chart,
@@ -55,6 +56,12 @@ def _official_standings(season_year: int) -> pd.DataFrame:
     return final.rename(columns={'points': 'official_points', 'position': 'official_position'})[
         ['surname', 'forename', 'official_points', 'official_position']
     ]
+
+
+def _season_complete(season_year: int) -> bool:
+    """Whether the title is decided, or the standings are only the table so far."""
+    results, races, _, seasons, _, _ = load_data()
+    return season_year in driver_stats.complete_seasons(races, results, seasons)
 
 
 def _season_result_counts(season_rows: pd.DataFrame) -> pd.DataFrame:
@@ -153,6 +160,7 @@ async def calculate_standings_api(request: StandingsRequest):
         constructors_cumulative_chart = create_constructors_cumulative_chart(adjusted_results_with_races, request.season_year, points_system_name)
         return {
             "standings": standings.to_dict('records'),
+            "season_complete": _season_complete(request.season_year),
             "title_fight_chart": title_fight_chart,
             "cumulative_chart": cumulative_chart,
             "distribution_chart": distribution_chart,
@@ -430,6 +438,7 @@ def _compute_what_if(season_year: int, excluded_driver_ids: list, rules, points_
 
     return {
         "season_year": season_year,
+        "season_complete": _season_complete(season_year),
         "points_system_name": points_system_name,
         "what_if_standings": what_if_standings.to_dict('records'),
         "excluded_drivers": excluded_drivers_list,

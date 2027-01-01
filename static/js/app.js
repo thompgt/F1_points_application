@@ -134,7 +134,7 @@ function goToRace(raceId) {
 
 function render(season, system, calendar) {
     const { standings, race_winners: winners = [] } = state.data;
-    renderVerdict($('#verdict'), standings, season, system);
+    renderVerdict($('#verdict'), standings, season, system, state.data.season_complete);
     renderTower();
     renderRaceTiles($('#winnersStrip'), winners, { onPick: goToRace });
     $('#fightNote').textContent = state.data.title_fight_chart ? (describeFight(state.data.title_fight_chart) || '') : '';

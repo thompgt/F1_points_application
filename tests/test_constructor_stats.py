@@ -79,7 +79,8 @@ def test_rescoring_counts_every_car_and_ranks_every_year(modern, data):
     row = _row(modern, data, "mclaren", 2007)
     assert row["position"] == 1  # no exclusion under a rescoring
     assert modern.dropna(subset=["position"])["year"].min() == 1950
-    assert modern.groupby("year")["champion"].sum().eq(1).all()
+    finished = cs.complete_seasons(data["races"], data["results"])
+    assert modern[modern["year"].isin(finished)].groupby("year")["champion"].sum().eq(1).all()
 
 
 def test_lineups_order_by_starts(data):

@@ -123,6 +123,10 @@ function renderResults(data) {
     const removed = (data.excluded_drivers || []).map((d) => d.name).join(', ');
     const changedRaces = (data.races_summary || []).filter((r) => r.winner_changed).length;
 
+    // An unfinished season has a leader, not a champion.
+    const title = data.season_complete === false ? ['still leads', 'takes the lead'] : ['is still champion', 'becomes champion'];
+    const verdict = champ.orig_position === 1 ? title[0] : title[1];
+
     const rows = standings.map((row, i) => {
         const move = movement(row.orig_position, row.Position);
         return `<tr${i === 0 ? ' class="leader"' : ''}>
@@ -155,8 +159,8 @@ function renderResults(data) {
     <section class="verdict" aria-label="What-if result">
         <div class="verdict-copy">
             <div class="tag-row"><span class="tag tag-alert">Without ${esc(removed)}</span><span class="tag-meta">${esc(ctx.season)} · ${esc(data.points_system_name)}</span></div>
-            <h1>${esc(champ.surname)} ${champ.orig_position === 1 ? 'is still champion' : 'becomes champion'}</h1>
-            <p>${esc(champ.forename)} ${esc(champ.surname)} finishes on ${pts(champ.adjusted_points)}${second ? `, ${pts(champ.adjusted_points - second.adjusted_points)} ahead of ${esc(second.surname)}` : ''}. ${changedRaces} race${changedRaces === 1 ? '' : 's'} get a new winner.</p>
+            <h1>${esc(champ.surname)} ${verdict}</h1>
+            <p>${esc(champ.forename)} ${esc(champ.surname)} ${data.season_complete === false ? 'has' : 'finishes on'} ${pts(champ.adjusted_points)}${second ? `, ${pts(champ.adjusted_points - second.adjusted_points)} ahead of ${esc(second.surname)}` : ''}. ${changedRaces} race${changedRaces === 1 ? '' : 's'} get a new winner.</p>
         </div>
     </section>
     <section class="panel"><div class="panel-body">

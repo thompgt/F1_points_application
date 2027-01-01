@@ -159,6 +159,13 @@ class CsvFile:
             raise ValueError(f"{self.name}: {len(values)} values for {len(self.columns)} columns")
         self.added.append(_line(values))
 
+    def ensure_column(self, column: str) -> None:
+        """Append ``column`` to the header, null in the rows already there."""
+        if column not in self.columns:
+            self.header += f",{column}"
+            self.columns.append(column)
+            self.rows = [f"{row},{NULL}" for row in self.rows]
+
     def write(self) -> None:
         body = self.rows + self.added
         # Temp file + rename: a crash mid-write must not truncate a source-of-truth CSV.
@@ -288,7 +295,10 @@ class Importer:
         next_result_id = self.results.max_id("resultId") + 1
         next_standing_id = self.standings.max_id("driverStandingsId") + 1
         next_team_standing_id = self.constructor_standings.max_id("constructorStandingsId") + 1
-        self.seasons.add([year, f"https://en.wikipedia.org/wiki/{year}_Formula_One_World_Championship"])
+        # Only rounds with results are imported, so record how long the calendar is:
+        # without it a season under way looks finished (driver_stats.complete_seasons).
+        self.seasons.ensure_column("rounds")
+        self.seasons.add([year, f"https://en.wikipedia.org/wiki/{year}_Formula_One_World_Championship", len(schedule)])
 
         unknown_statuses = set()
         for race in results:

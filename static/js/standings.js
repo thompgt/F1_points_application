@@ -12,9 +12,10 @@ function wonOrLost(diff) {
 
 /**
  * The headline: does the title change hands under the chosen system?
- * `system` is { short, name } describing the points system.
+ * `system` is { short, name } describing the points system; `complete` is false
+ * while the season still has rounds to run, when nobody has won anything yet.
  */
-export function renderVerdict(container, standings, season, system) {
+export function renderVerdict(container, standings, season, system, complete = true) {
     const champ = standings[0];
     const realChamp = standings.find((row) => row.official_position === 1);
     const hasReal = Boolean(realChamp);
@@ -29,7 +30,12 @@ export function renderVerdict(container, standings, season, system) {
     let tag;
     let headline;
     let body;
-    if (!hasReal) {
+    if (!complete) {
+        tag = '<span class="tag">Season in progress</span>';
+        headline = `${esc(champ.surname)} leads under ${esc(system.short)}`;
+        body = `The data does not hold the whole ${esc(season)} season, so there is no champion yet.`
+            + (hasReal ? ` Officially ${esc(fullName(realChamp))} leads on ${pts(realChamp.official_points)} points.` : '');
+    } else if (!hasReal) {
         tag = '<span class="tag">No real result in the data</span>';
         headline = `${esc(champ.surname)} leads under ${esc(system.short)}`;
         body = `The dataset has no official standings for ${esc(season)}, so there is nothing to compare against.`;
