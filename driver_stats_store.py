@@ -89,15 +89,16 @@ def ensure_fresh(data, engine: Engine | None = None) -> dict[str, list[int]]:
     ``data`` is the six-frame tuple ``main.load_data()`` returns.
     """
     engine = engine or db.engine
-    results, races, _, _, constructors, standings = data
+    results, races, _, seasons, constructors, standings = data
     _create_tables(engine)
 
     digests = ds.season_digests(results, races, standings)
+    complete = ds.complete_seasons(races, results, seasons)
     stored = _stored_fingerprints(engine)
     recomputed: dict[str, list[int]] = {}
 
     for block in BLOCKS:
-        wanted = {year: ds.season_fingerprint(block, year, digest) for year, digest in digests.items()}
+        wanted = {year: ds.season_fingerprint(block, year, digest, year in complete) for year, digest in digests.items()}
         stale = sorted(year for year, fp in wanted.items() if stored.get((block, year)) != fp)
         gone = sorted(year for (b, year) in stored if b == block and year not in wanted)
         if not stale and not gone:
@@ -109,7 +110,7 @@ def ensure_fresh(data, engine: Engine | None = None) -> dict[str, list[int]]:
         else:
             table, columns = _SEASONS, ds.SEASON_COLUMNS
             frame = (
-                ds.driver_seasons(block, stale, results, races, constructors, standings)
+                ds.driver_seasons(block, stale, results, races, constructors, standings, seasons)
                 if stale else pd.DataFrame(columns=columns)
             )
 

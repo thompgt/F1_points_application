@@ -255,7 +255,9 @@ the Ergast API: `scripts/import_jolpica.py` pulls races, results and per-round
 driver and constructor standings, maps Jolpica's driver and constructor refs onto the existing
 numeric ids, and appends rows in the same format. Re-run it during a season to
 pick up new rounds — the requested seasons are rebuilt with their raceIds kept.
-It writes the CSVs only; `python -m lake.build` (run by `scripts/refresh.py`) loads
+It also records the
+length of each season's calendar in `seasons.csv` (`rounds`), which is how the app
+knows a season is still under way. It writes the CSVs only; `python -m lake.build` (run by `scripts/refresh.py`) loads
 them into the warehouse, and `scripts/seed_bigquery.py` refreshes BigQuery if you use it.
 
 `scripts/import_qualifying.py` writes `qualifying.csv` in the Ergast layout
@@ -478,12 +480,18 @@ History does not change, so these numbers are not recomputed per request.
 keeps each **(points system, season)** block in the app database
 (`driver_season_stats`, `teammate_battles`) next to the fingerprint it was built
 from (`stats_digest`): a hash of that season's own races, results and standings,
-the system's rules and `STATS_VERSION`. On the first Drivers request after a
+whether that season is over, the system's rules and `STATS_VERSION`. On the first Drivers request after a
 restart only blocks whose fingerprint changed are recomputed — importing 2027
 computes 2027, changing a rule in `scoring.py` recomputes that system, and
 everything else is read back as it was. A full build of every season under every
 system takes about 7 seconds; `python scripts/build_driver_stats.py` does it
 ahead of time.
+
+A title is only awarded for a season that is over: every listed race has results
+and, where `import_jolpica.py` recorded the calendar length, every planned round
+is there. Seasons without a recorded length count as over once their calendar
+year has ended. Until then the standings show a leader, not a champion, and the
+race-notes index says the same.
 
 **8. Constructors.** `/constructors` is the team counterpart of the Drivers page:
 all-time and single-season leaderboards (titles, wins, poles, podiums, one-twos,
@@ -716,7 +724,10 @@ python -m ml.race_rag          # race-notes index -> data/rag/index.joblib (afte
   the circuit, retirement rate. On the two held-out seasons it is off by 3.37
   places against 3.44 for "finish where you started"; without the qualifying
   features it was 3.41. The grid already says most of it. Shown as "Expected vs
-  actual".
+  actual": a past race gets the prediction of a model fitted only on earlier
+  seasons (stored with the model when it is trained, so 1990, the first season,
+  has none), a race newer than the training data gets the full model's. A model
+  saved before this still loads, and the page says it had seen the race.
 - **Win, podium and points odds** (`ml/outcome_model.py`). One classifier per
   outcome on the same features (points = a top-ten finish, as scored today).
   Each race's scores are rescaled to its number of places (one winner, three
@@ -728,7 +739,8 @@ python -m ml.race_rag          # race-notes index -> data/rag/index.joblib (afte
   Calibration error is 1% (win), 2% (podium) and 3% (points). Isotonic
   calibration was worse: two seasons hold too few winners for a step function.
   Shown as the Win / Podium / Points columns of "Expected vs actual".
-- **Race-notes RAG** (`ml/race_rag.py`). One note per race and season written
+- **Race-notes RAG** (`ml/race_rag.py`). One note per race and season (the
+  champion, or the leader while the season is under way) written
   from the warehouse (CSV fallback), retrieved by **hybrid search** -- word
   TF-IDF (unigrams + bigrams) and character n-gram TF-IDF fused by reciprocal
   rank, with a year in the question filtering to that season -- and answered by

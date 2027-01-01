@@ -240,3 +240,90 @@ def test_prediction_uses_the_saved_models_own_features(monkeypatch):
     OldModel.feature_names_in_ = np.array(["grid_frac", "a_feature_from_the_future"])
     with pytest.raises(RuntimeError, match="a_feature_from_the_future"):
         position_model.predict_race(1)
+
+
+def _position_frame(**kwargs):
+    from test_outcome_model import synthetic_frame
+
+    frame = synthetic_frame(**kwargs)
+    return frame.assign(finish_frac=frame["positionOrder"] / frame["field_size"], dnf=0.0)
+
+
+@pytest.fixture(scope="module")
+def walk_forward_models():
+    """The same four seasons trained twice, the second time with the last one's results reversed."""
+    from ml import position_model
+
+    frame = _position_frame(years=range(2010, 2014))
+    last = frame["year"] == 2013
+    flipped = frame.copy()
+    flipped.loc[last, "positionOrder"] = 21 - frame.loc[last, "positionOrder"]
+    flipped["finish_frac"] = flipped["positionOrder"] / flipped["field_size"]
+    return frame, position_model.train(frame)[0], position_model.train(flipped)[0]
+
+
+def _predicted(monkeypatch, model, frame, race_id):
+    from ml import position_model
+
+    monkeypatch.setattr(position_model, "_artifacts", lambda: (model, None, frame))
+    out = position_model.predict_race(race_id)
+    return out and {d["driverId"]: d["predicted"] for d in out["drivers"]}
+
+
+def test_a_past_race_is_predicted_without_its_own_result(walk_forward_models, monkeypatch):
+    """Changing what happened in a season must not change what was predicted for it."""
+    frame, model, flipped = walk_forward_models
+    for race_id in frame.loc[frame["year"] == 2013, "raceId"].unique():
+        assert _predicted(monkeypatch, model, frame, race_id) == _predicted(monkeypatch, flipped, frame, race_id)
+
+
+def test_a_race_newer_than_the_training_data_uses_the_full_fit(walk_forward_models, monkeypatch):
+    from ml import position_model
+
+    frame, model, _ = walk_forward_models
+    new = _position_frame(years=[2014], seed=3).assign(raceId=lambda f: f["raceId"] + 1000)
+    race = new[new["raceId"] == 1001]
+    expected = position_model._ranked(race, model.predict(race[position_model.FEATURES]))
+    assert _predicted(monkeypatch, model, new, 1001) == dict(zip(race["driverId"], expected))
+
+
+def test_the_first_season_has_no_prediction(walk_forward_models, monkeypatch):
+    frame, model, _ = walk_forward_models
+    assert _predicted(monkeypatch, model, frame, frame["raceId"].iloc[0]) is None
+
+
+def test_walk_forward_predictions_survive_saving_and_old_models_are_flagged(walk_forward_models, monkeypatch, tmp_path):
+    import joblib
+    from ml import position_model
+
+    frame, model, _ = walk_forward_models
+    joblib.dump(model, tmp_path / "m.joblib")
+    loaded = joblib.load(tmp_path / "m.joblib")
+    race_id = int(frame["raceId"].iloc[-1])
+    monkeypatch.setattr(position_model, "_artifacts", lambda: (loaded, None, frame))
+    assert position_model.predict_race(race_id)["in_sample"] is False
+    del loaded.walk_forward_   # a model saved before they existed
+    assert position_model.predict_race(race_id)["in_sample"] is True
+
+
+def test_refresh_retrains_a_model_from_before_walk_forward(monkeypatch):
+    from ml import position_model, registry
+    from scripts import refresh
+
+    live = {"position": {"data_fingerprint": "abc"}}   # same data, older training code
+    monkeypatch.setattr(registry, "fingerprint", lambda paths: "abc")
+    monkeypatch.setattr(registry, "read_manifest", lambda *a: live)
+    monkeypatch.setattr(position_model, "train", lambda: ("model", {}))
+    monkeypatch.setattr(refresh, "_promote", lambda name, *a: live.update(position={"data_fingerprint": a[-2]}) or "promoted")
+    assert refresh.refresh_position_model(force=False) == "promoted"
+    assert refresh.refresh_position_model(force=False) == "unchanged data, skipped"
+
+
+def test_walk_forward_copes_with_a_feature_that_starts_later():
+    """Qualifying times begin in 1994: the first fits see nothing but NaN in those columns."""
+    from ml import position_model
+
+    frame = _position_frame(years=range(2010, 2013))
+    frame.loc[frame["year"] < 2012, "quali_gap_pole_pct"] = np.nan
+    predicted = position_model.walk_forward(frame)
+    assert all(len(predicted[r]) == 20 for r in frame.loc[frame["year"] > 2010, "raceId"].unique())

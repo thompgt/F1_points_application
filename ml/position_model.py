@@ -8,6 +8,10 @@ leakage from the race being predicted.
 
 The race page compares the predicted order with the real one: a driver who
 finished well above their prediction outperformed what the grid and form said.
+That only means something if the model had not seen the result, so a race the
+model was trained on is shown with its walk-forward prediction: each season is
+predicted by a model fitted on the seasons before it (:func:`walk_forward`). The
+fit on every season is used for races newer than its training data.
 
     python -m ml.position_model        # train, print metrics, save
 """
@@ -33,6 +37,8 @@ METRICS_PATH = MODEL_DIR / "position.json"
 
 FIRST_YEAR = 1990        # older eras had very different reliability and field sizes
 HOLDOUT_YEARS = 2        # the latest seasons are held out for the metrics
+# Recorded with the data fingerprint, so scripts/refresh.py retrains when it changes.
+TRAINING_VERSION = "walk-forward-1"
 FORM_RACES = 5
 DNF_RACES = 10
 
@@ -123,7 +129,24 @@ def _model() -> HistGradientBoostingRegressor:
 def _ranked(df: pd.DataFrame, predicted_frac: np.ndarray) -> pd.Series:
     """Turn predicted finish fractions into a 1..N order within each race."""
     return (pd.Series(predicted_frac, index=df.index)
-            .groupby(df["raceId"]).rank(method="first").astype(int))
+            .groupby(df["raceId"]).rank(method="first", na_option="bottom").astype(int))
+
+
+def walk_forward(df: pd.DataFrame) -> dict[int, dict[int, float]]:
+    """{raceId: {driverId: finish fraction}} for every race in ``df``, none of them seen in training.
+
+    One fit per season, on the seasons before it. The first season has nothing
+    before it, so its races map to an empty dict: no honest prediction exists.
+    """
+    out: dict[int, dict[int, float]] = {int(race_id): {} for race_id in df["raceId"].unique()}
+    for year in sorted(df["year"].unique())[1:]:
+        before, season = df[df["year"] < year], df[df["year"] == year]
+        # A feature with no values yet (qualifying times start in 1994) cannot be fitted on.
+        used = [f for f in FEATURES if before[f].nunique() > 1]
+        predicted = _model().fit(before[used], before["finish_frac"]).predict(season[used])
+        for race_id, driver_id, frac in zip(season["raceId"], season["driverId"], predicted):
+            out[int(race_id)][int(driver_id)] = float(frac)
+    return out
 
 
 def train(frame: Optional[pd.DataFrame] = None) -> tuple[HistGradientBoostingRegressor, dict]:
@@ -140,6 +163,8 @@ def train(frame: Optional[pd.DataFrame] = None) -> tuple[HistGradientBoostingReg
         lambda g: g["p"].corr(g["a"], method="spearman"), include_groups=False).mean()
 
     final = _model().fit(df[FEATURES], df["finish_frac"])
+    # Kept on the model so the two are always saved, promoted and loaded together.
+    final.walk_forward_ = walk_forward(df)
     metrics = {
         "holdout_years": [last - HOLDOUT_YEARS + 1, last],
         "train_rows": int(len(tr)),
@@ -175,21 +200,25 @@ def _artifacts():
 
 
 def predict_race(race_id: int) -> Optional[dict]:
-    """Predicted vs actual finishing order for one race, or None without a model/data."""
+    """Predicted vs actual finishing order for one race, or None without a model/data.
+
+    ``in_sample`` is True for a model saved before walk-forward predictions were
+    stored: it still loads, but it was trained on the races it is asked about.
+    """
     model, metrics, frame = _artifacts()
     if model is None:
         return None
     race = frame[frame["raceId"] == race_id]
     if race.empty:
         return None
-    # Predict with the features the saved model was trained on, not this module's
-    # current list: a model reloaded after a retrain may predate or postdate the code.
-    used = list(getattr(model, "feature_names_in_", FEATURES))
-    missing = [f for f in used if f not in race.columns]
-    if missing:
-        raise RuntimeError(f"the saved model needs features this code does not build: {missing}; "
-                           "retrain it or deploy the matching code")
-    race = race.assign(predicted=_ranked(race, model.predict(race[used])))
+    past = getattr(model, "walk_forward_", None)
+    if past is not None and race_id in past:
+        if not past[race_id]:
+            return None  # the first season: no earlier one to learn from
+        predicted = race["driverId"].map(past[race_id])
+    else:
+        predicted = _predict_with(model, race)
+    race = race.assign(predicted=_ranked(race, predicted.to_numpy()))
     rows = [{
         "driverId": int(r.driverId),
         "grid": int(r.grid_eff),
@@ -198,7 +227,18 @@ def predict_race(race_id: int) -> Optional[dict]:
         "finished": not bool(r.dnf),
         "beat_prediction_by": int(r.predicted - r.positionOrder),
     } for r in race.sort_values("predicted").itertuples()]
-    return {"raceId": int(race_id), "drivers": rows, "model": metrics}
+    return {"raceId": int(race_id), "drivers": rows, "model": metrics, "in_sample": past is None}
+
+
+def _predict_with(model, race: pd.DataFrame) -> pd.Series:
+    # Predict with the features the saved model was trained on, not this module's
+    # current list: a model reloaded after a retrain may predate or postdate the code.
+    used = list(getattr(model, "feature_names_in_", FEATURES))
+    missing = [f for f in used if f not in race.columns]
+    if missing:
+        raise RuntimeError(f"the saved model needs features this code does not build: {missing}; "
+                           "retrain it or deploy the matching code")
+    return pd.Series(model.predict(race[used]), index=race.index)
 
 
 if __name__ == "__main__":

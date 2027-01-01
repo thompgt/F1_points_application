@@ -22,6 +22,7 @@ Two kinds of numbers come out of here:
 from __future__ import annotations
 
 import hashlib
+from datetime import date
 from typing import Optional
 
 import pandas as pd
@@ -30,7 +31,7 @@ import scoring
 
 # Bump when the meaning of any stored column changes: every season of every
 # system is then recomputed on the next request.
-STATS_VERSION = 1
+STATS_VERSION = 2
 
 OFFICIAL = "official"
 SYSTEMS: tuple[str, ...] = (OFFICIAL, *scoring.NAMED_POINTS_SYSTEMS)
@@ -68,6 +69,34 @@ BATTLE_COLUMNS = [
 
 
 # ---------------------------------------------------------------------------
+# Is the season over?
+# ---------------------------------------------------------------------------
+
+
+def complete_seasons(races: pd.DataFrame, scored: pd.DataFrame, seasons: Optional[pd.DataFrame] = None,
+                     today: Optional[date] = None) -> set[int]:
+    """The years whose championship is decided; only these have a champion.
+
+    Every race listed for the year must appear in ``scored`` (results, or
+    standings), because a calendar can list rounds that have not been run. That
+    is not enough on its own: scripts/import_jolpica.py only lists rounds that
+    have results, so it records the length of the calendar in ``seasons.rounds``
+    and that many rounds must be there. Where no length is recorded (the 1950-2024
+    archive, or a season imported before the column existed) the data cannot
+    tell, and the season counts as over once its calendar year is.
+    """
+    today = today or date.today()
+    raced = races["raceId"].isin(scored["raceId"]).groupby(races["year"]).agg(["all", "size"])
+    planned = {}
+    if seasons is not None and "rounds" in seasons.columns:
+        planned = pd.to_numeric(seasons.set_index("year")["rounds"], errors="coerce").dropna().to_dict()
+    return {
+        int(year) for year, row in raced.iterrows()
+        if row["all"] and (row["size"] >= planned[year] if year in planned else year < today.year)
+    }
+
+
+# ---------------------------------------------------------------------------
 # Fingerprints
 # ---------------------------------------------------------------------------
 
@@ -100,14 +129,14 @@ def season_digests(results: pd.DataFrame, races: pd.DataFrame, standings: pd.Dat
     }
 
 
-def season_fingerprint(system: str, year: int, data_digest: str) -> str:
+def season_fingerprint(system: str, year: int, data_digest: str, complete: bool = True) -> str:
     """What one stored (system, season) block was computed from.
 
-    The season's data digest, the system's rules and ``STATS_VERSION``: if any
-    of them change, that block -- and only that block -- is recomputed.
+    The season's data digest, whether the season is over, the system's rules and
+    ``STATS_VERSION``: if any of them change, that block -- and only that block -- is recomputed.
     """
     rules = scoring.resolve_points_system(system) if system != OFFICIAL else OFFICIAL
-    key = f"v{STATS_VERSION}|{system}|{rules!r}|{year}|{data_digest}"
+    key = f"v{STATS_VERSION}|{system}|{rules!r}|{year}|{data_digest}|{complete}"
     return hashlib.sha1(key.encode()).hexdigest()
 
 
@@ -210,8 +239,12 @@ def driver_seasons(
     races: pd.DataFrame,
     constructors: pd.DataFrame,
     standings: pd.DataFrame,
+    seasons: Optional[pd.DataFrame] = None,
 ) -> pd.DataFrame:
     """One row per driver per season in ``years`` (an int or an iterable), under ``system``.
+
+    ``champion`` is only set for seasons that are over (:func:`complete_seasons`);
+    ``position`` is the championship position after the latest round either way.
 
     All the requested seasons are computed in one vectorised pass; each season's
     rows depend only on that season's data, so the result is the same as
@@ -281,7 +314,8 @@ def driver_seasons(
     # A driver who only entered rounds the standings ignore (an Indy 500 entrant,
     # say) still has race points under a rescoring and none under official.
     out["points"] = out["points"].fillna(out["race_points"] if system != OFFICIAL else 0.0)
-    out["champion"] = (out["position"] == 1).astype(int)
+    decided = out["year"].isin(complete_seasons(races, results, seasons))
+    out["champion"] = ((out["position"] == 1) & decided).astype(int)
     out["system"] = system
     out["rounds"] = out["year"].map(races.groupby("year").size()).astype(int)
     out["avg_grid"] = out["avg_grid"].round(2)
@@ -361,11 +395,14 @@ def career_totals(season_rows: pd.DataFrame) -> pd.DataFrame:
     """Sum a driver's season rows for one system into a career line."""
     if season_rows.empty:
         return pd.DataFrame(columns=["driverId", *_SUMMED, "seasons", "first_year", "last_year"])
+    # Leading an unfinished season is not a first place in the championship.
+    undecided = (season_rows["position"] == 1) & (season_rows["champion"] != 1)
+    season_rows = season_rows.assign(_final_position=season_rows["position"].mask(undecided))
     out = season_rows.groupby("driverId", as_index=False).agg(
         **{col: (col, "sum") for col in _SUMMED},
         seasons=("year", "nunique"), first_year=("year", "min"), last_year=("year", "max"),
         best_finish=("best_finish", "min"),
-        best_position=("position", "min"),
+        best_position=("_final_position", "min"),
     )
     out = out.rename(columns={"champion": "titles"})
     starts = out["starts"].where(out["starts"] > 0)
@@ -428,7 +465,7 @@ def records(season_rows: pd.DataFrame, battles: pd.DataFrame, streak_table: pd.D
     # Title margin: the champion's points minus the runner-up's, per year.
     ranked = season.dropna(subset=["position"]).sort_values(["year", "position"])
     runner_up = ranked[ranked["position"] == 2].set_index("year")["points"]
-    champions = ranked[ranked["position"] == 1].copy()
+    champions = ranked[ranked["champion"] == 1].copy()
     champions["margin"] = champions["points"] - champions["year"].map(runner_up)
 
     mates = career_battles(battles)

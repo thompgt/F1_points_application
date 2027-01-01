@@ -78,7 +78,8 @@ def test_named_system_positions_break_ties_on_countback(data):
 
 
 def test_every_season_has_exactly_one_official_champion(data):
-    rows = _seasons(data, "official", sorted(data["races"]["year"].unique()))
+    finished = ds.complete_seasons(data["races"], data["results"])
+    rows = _seasons(data, "official", sorted(finished))
     champions = rows.groupby("year")["champion"].sum()
     assert (champions == 1).all(), champions[champions != 1]
 

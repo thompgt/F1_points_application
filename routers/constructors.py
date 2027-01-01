@@ -40,7 +40,8 @@ def _seasons(data, team_standings: pd.DataFrame, system: str) -> pd.DataFrame:
         if _cache["key"] != key:
             _cache.update(key=key, seasons={}, lineups=None)
         if system not in _cache["seasons"]:
-            _cache["seasons"][system] = cs.constructor_seasons(system, data[0], data[1], team_standings)
+            _cache["seasons"][system] = cs.constructor_seasons(
+                system, data[0], data[1], team_standings, data[3])
         return _cache["seasons"][system]
 
 
@@ -161,10 +162,10 @@ def _driver_line(row, people: pd.DataFrame, standing: pd.DataFrame, official: pd
         "position": _plain(pos["position"]) if pos is not None else None,
         "position_text": _plain(pos["position_text"]) if pos is not None else None,
         "points": _plain(pos["points"]) if pos is not None else None,
-        "champion": bool(pos is not None and pos["position"] == 1),
+        "champion": bool(pos is not None and pos["champion"] == 1),
         "official_position": _plain(off["position"]) if off is not None else None,
         "official_position_text": _plain(off["position_text"]) if off is not None else None,
-        "official_champion": bool(off is not None and off["position"] == 1),
+        "official_champion": bool(off is not None and off["champion"] == 1),
     }
 
 
@@ -193,9 +194,9 @@ async def constructor_profile(
 
         stats = driver_stats_store.get(data)
         driver_rows = stats.for_system(system)
-        standing = driver_rows.set_index(["year", "driverId"])[["position", "position_text", "points"]]
+        standing = driver_rows.set_index(["year", "driverId"])[["position", "position_text", "points", "champion"]]
         driver_official = stats.for_system(ds.OFFICIAL).set_index(["year", "driverId"])[
-            ["position", "position_text", "points"]]
+            ["position", "position_text", "points", "champion"]]
         people = drivers_frame.set_index("driverId")
         line = _lineups(data, team_standings)
         line = line[line["constructorId"] == team_id]
@@ -225,7 +226,7 @@ async def constructor_profile(
         career_row["official_titles"] = _plain(career_official["titles"].iloc[0])
 
         # Drivers' titles won in this team's car (their main team that season).
-        title_rows = driver_rows[(driver_rows["position"] == 1) & (driver_rows["primary_constructorId"] == team_id)]
+        title_rows = driver_rows[(driver_rows["champion"] == 1) & (driver_rows["primary_constructorId"] == team_id)]
         career_row["driver_titles"] = int(len(title_rows))
 
         roster = line.groupby("driverId", as_index=False).agg(

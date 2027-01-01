@@ -26,7 +26,7 @@ from typing import Optional
 import pandas as pd
 
 import scoring
-from driver_stats import NOT_TEAM_RACES, OFFICIAL, started
+from driver_stats import NOT_TEAM_RACES, OFFICIAL, complete_seasons, started
 
 FIRST_CHAMPIONSHIP = 1958
 MIN_RACES_FOR_SEASON_RATE = 8
@@ -91,8 +91,12 @@ def constructor_seasons(
     results: pd.DataFrame,
     races: pd.DataFrame,
     team_standings: Optional[pd.DataFrame],
+    seasons: Optional[pd.DataFrame] = None,
 ) -> pd.DataFrame:
-    """One row per constructor per season, every season at once, under ``system``."""
+    """One row per constructor per season, every season at once, under ``system``.
+
+    As for drivers, only a season that is over has a champion.
+    """
     rows = _team_results(results, races)
     if rows.empty:
         return pd.DataFrame(columns=SEASON_COLUMNS)
@@ -145,7 +149,8 @@ def constructor_seasons(
         out.loc[out["year"] < FIRST_CHAMPIONSHIP, ["points", "position", "position_text"]] = pd.NA
     out["points"] = pd.to_numeric(out["points"], errors="coerce")
     out["position"] = pd.to_numeric(out["position"], errors="coerce")
-    out["champion"] = (out["position"] == 1).astype(int)
+    decided = out["year"].isin(complete_seasons(races, results, seasons))
+    out["champion"] = ((out["position"] == 1) & decided).astype(int)
     out["rounds"] = out["year"].map(races.groupby("year").size()).astype(int)
     out["one_twos"] = out["one_twos"].fillna(0).astype(int)
     return (
@@ -178,10 +183,13 @@ def career_totals(season_rows: pd.DataFrame) -> pd.DataFrame:
     """Sum a team's season rows into an all-time line."""
     if season_rows.empty:
         return pd.DataFrame(columns=["constructorId", *_SUMMED, "seasons", "first_year", "last_year"])
+    # Leading an unfinished season is not a first place in the championship.
+    undecided = (season_rows["position"] == 1) & (season_rows["champion"] != 1)
+    season_rows = season_rows.assign(_final_position=season_rows["position"].mask(undecided))
     out = season_rows.groupby("constructorId", as_index=False).agg(
         **{col: (col, "sum") for col in _SUMMED},
         seasons=("year", "nunique"), first_year=("year", "min"), last_year=("year", "max"),
-        best_position=("position", "min"), best_finish=("best_finish", "min"),
+        best_position=("_final_position", "min"), best_finish=("best_finish", "min"),
     )
     out = out.rename(columns={"champion": "titles"})
     races = out["races"].where(out["races"] > 0)
@@ -229,7 +237,7 @@ def records(season_rows: pd.DataFrame) -> list[dict]:
 
     ranked = season.dropna(subset=["position"])
     runner_up = ranked[ranked["position"] == 2].set_index("year")["points"]
-    champions = ranked[ranked["position"] == 1].copy()
+    champions = ranked[ranked["champion"] == 1].copy()
     champions["margin"] = champions["points"] - champions["year"].map(runner_up)
 
     boards = [

@@ -21,7 +21,7 @@ class Table:
 INT, DBL, DATE = "INTEGER", "DOUBLE", "DATE"
 
 TABLES: tuple[Table, ...] = (
-    Table("seasons", ("year",), {"year": INT}),
+    Table("seasons", ("year",), {"year": INT, "rounds": INT}),
     Table("circuits", ("circuitId",), {"circuitId": INT, "lat": DBL, "lng": DBL, "alt": INT}),
     Table("races", ("raceId",), {"raceId": INT, "year": INT, "round": INT, "circuitId": INT, "date": DATE}),
     Table("drivers", ("driverId",), {"driverId": INT, "number": INT, "dob": DATE}),

@@ -53,7 +53,7 @@ NOTHING_NEW = 3  # import_jolpica's exit code when there is nothing to import
 POSITION_INPUTS = ["results.csv", "races.csv", "qualifying.csv"]
 TYRE_INPUTS = ["tyre.db"]
 RAG_INPUTS = ["results.csv", "races.csv", "drivers.csv", "constructors.csv", "circuits.csv",
-              "driver_standings.csv", "tyre.db"]
+              "driver_standings.csv", "seasons.csv", "tyre.db"]
 
 
 def _run(script: str, *args: str) -> int:
@@ -146,7 +146,7 @@ def refresh_tyre_model(force: bool) -> str:
 
 def refresh_position_model(force: bool) -> str:
     from ml import position_model
-    fp = registry.fingerprint(_inputs(POSITION_INPUTS))
+    fp = f"{registry.fingerprint(_inputs(POSITION_INPUTS))}-{position_model.TRAINING_VERSION}"
     if not force and registry.is_current("position", fp):
         return "unchanged data, skipped"
     model, metrics = position_model.train()

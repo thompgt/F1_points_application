@@ -30,6 +30,7 @@ import numpy as np
 import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 
+import driver_stats
 import safe_io
 from config import DATA_DIR, data_path
 from ml import registry
@@ -119,8 +120,14 @@ def race_documents(results: pd.DataFrame, races: pd.DataFrame, drivers: pd.DataF
     return docs
 
 
-def season_documents(standings: pd.DataFrame, races: pd.DataFrame, drivers: pd.DataFrame) -> list[dict]:
-    """One note per season: the champion and the top three of the final standings."""
+def season_documents(standings: pd.DataFrame, races: pd.DataFrame, drivers: pd.DataFrame,
+                     seasons: Optional[pd.DataFrame] = None) -> list[dict]:
+    """One note per season: the champion and the top three of the final standings.
+
+    A season that is not over (driver_stats.complete_seasons) has no champion, so
+    its note names the leader after the latest round instead.
+    """
+    complete = driver_stats.complete_seasons(races, standings, seasons)
     st = standings.merge(races[["raceId", "year", "round"]], on="raceId")
     last = st.loc[st.groupby("year")["round"].transform("max") == st["round"]]
     last = last.merge(drivers[["driverId", "forename", "surname"]], on="driverId").sort_values(["year", "position"])
@@ -128,7 +135,9 @@ def season_documents(standings: pd.DataFrame, races: pd.DataFrame, drivers: pd.D
     for year, g in last.groupby("year"):
         top = g.head(3)
         champ = top.iloc[0]
-        text = (f"{year} Formula 1 World Championship. Drivers' champion: {_fmt_driver(champ)} "
+        role = ("Drivers' champion" if year in complete
+                else f"Season not finished, no champion yet. Leader after round {int(champ['round'])}")
+        text = (f"{year} Formula 1 World Championship. {role}: {_fmt_driver(champ)} "
                 f"with {champ['points']:g} points and {int(champ['wins'])} wins. Top three: "
                 + ", ".join(f"P{int(r['position'])} {_fmt_driver(r)} ({r['points']:g} pts)" for _, r in top.iterrows())
                 + ".")
@@ -214,7 +223,7 @@ def build_index(include_strategy: bool = True) -> Retriever:
     circuits = _read("circuits") if data_path("circuits.csv").is_file() else None
     strategies = strategy_notes() if include_strategy else {}
     docs = race_documents(results, races, drivers, constructors, strategies, circuits)
-    docs += season_documents(_read("driver_standings"), races, drivers)
+    docs += season_documents(_read("driver_standings"), races, drivers, _read("seasons"))
     retriever = Retriever.build(docs, data_version=_current_version())
     INDEX_PATH.parent.mkdir(parents=True, exist_ok=True)
     safe_io.dump_joblib(retriever, INDEX_PATH)
