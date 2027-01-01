@@ -26,7 +26,7 @@ mcp = FastMCP(
 
 import gcs_storage
 import scoring
-from f1_data import build_enriched_results, calculate_standings, load_data
+from f1_data import build_enriched_results, calculate_standings, load_data, report_blob_name
 
 
 
@@ -407,10 +407,31 @@ def get_season_races(season_year: int) -> List[Dict[str, Any]]:
     return calendar
 
 
+def _points_for_system_name(name: str) -> Optional[List[int]]:
+    """The ``points_system`` that /api/simulate-season takes for a system's name, key or years.
+
+    None is the API's default (modern, with the fastest-lap point). Raises
+    ValueError for a name that is neither in scoring.NAMED_POINTS_SYSTEMS nor in
+    list_points_systems.
+    """
+    listed = list_points_systems()
+    wanted = name.strip().lower()
+    wanted = {s["id"]: s["name"] for s in listed}.get(wanted, wanted)
+    for key, entry in scoring.NAMED_POINTS_SYSTEMS.items():
+        if wanted in (key, entry["name"].lower(), *entry["years"].split(", ")):
+            return None if key == "modern" else entry["points"]
+    for system in listed:
+        if wanted == system["name"]:
+            return system["points"]
+    known = [*scoring.NAMED_POINTS_SYSTEMS, *(s["name"] for s in listed)]
+    raise ValueError(f"Unknown points system '{name}'. Use one of {', '.join(known)}, or pass points_system.")
+
+
 @mcp.tool()
 def get_season_report_url(
     season: int,
     points_system_name: str = "Modern",
+    points_system: Optional[List[int]] = None,
 ) -> Dict[str, Any]:
     """Retrieve or generate a download URL for a pre-generated F1 season simulation report.
 
@@ -419,9 +440,12 @@ def get_season_report_url(
 
     Args:
         season: Championship year (e.g. 2021, 2012, 1994).
-        points_system_name: Name of the points scoring system (e.g. 'Modern', '1991-2002', '1981-1990').
+        points_system_name: Name of the points scoring system (e.g. 'Modern', '1991-2002', '1961-1990').
+        points_system: Points array of a custom system; overrides points_system_name.
     """
-    blob_name = gcs_storage.get_report_blob_name(season, points_system_name)
+    points = points_system or _points_for_system_name(points_system_name)
+    points_system_name = scoring.points_system_label(points)
+    blob_name = report_blob_name(season, points)
     filename = Path(blob_name).name
 
     if gcs_storage.is_gcs_enabled():

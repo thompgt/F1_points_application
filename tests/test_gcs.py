@@ -29,11 +29,11 @@ def test_is_gcs_enabled_toggle(monkeypatch):
 
 def test_get_report_blob_name():
     """Verify consistent blob naming and character sanitization."""
-    name1 = gcs_storage.get_report_blob_name(2021, "Modern")
-    assert name1 == "season_reports/F1_Season_2021_Modern.pdf"
+    name1 = gcs_storage.get_report_blob_name(2021, "Modern", "abc123")
+    assert name1 == "season_reports/F1_Season_2021_Modern_abc123.pdf"
 
-    name2 = gcs_storage.get_report_blob_name(1995, "1991-2002 / Top 6")
-    assert name2 == "season_reports/F1_Season_1995_1991-2002___Top_6.pdf"
+    name2 = gcs_storage.get_report_blob_name(1995, "1991-2002 / Top 6", "abc123")
+    assert name2 == "season_reports/F1_Season_1995_1991-2002___Top_6_abc123.pdf"
 
 
 def test_report_exists_mocked(monkeypatch):
@@ -211,6 +211,7 @@ def test_mcp_gcs_tools_and_resource(monkeypatch):
     assert isinstance(reports, list)
 
     # Test tool: get_season_report_url
+    monkeypatch.setattr(mcp_server, "report_blob_name", lambda season, points: f"season_reports/{season}.pdf")
     url_info = mcp_server.get_season_report_url(2021, "Modern")
     assert isinstance(url_info, dict)
     assert url_info["season"] == 2021

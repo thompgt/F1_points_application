@@ -361,9 +361,15 @@ def promote_positions(
 ) -> pd.DataFrame:
     """Return a copy of results_df with excluded drivers removed and positions promoted.
 
-    Only classified finishers behind an excluded driver are promoted upward in
-    order. Non-classified entrants (retirements, collisions, accidents)
-    remain unclassified. Excluded drivers have is_excluded=True and position=NaN.
+    A finisher moves up one place for each position ahead of them that the
+    exclusion leaves empty, so excluding someone who retired changes nothing and
+    a gap already in the published classification (the 1983 Brazilian GP has no
+    second place) stays. Non-classified entrants remain unclassified. Excluded
+    drivers have is_excluded=True and position=NaN.
+
+    Drivers who shared a car share its position, and keep sharing it. Excluding
+    only some of them does not remove the car: it still finished there, so nobody
+    behind moves up and the remaining drivers split that position's points.
     """
     excluded_set = {int(d) for d in excluded_driver_ids}
     df = results_df.copy()
@@ -387,11 +393,12 @@ def promote_positions(
         classified_mask = rg["original_position"].notna()
         active_classified_mask = classified_mask & (~rg["is_excluded"])
 
-        sort_col = "positionOrder" if "positionOrder" in rg.columns else "original_position"
-        active_sorted_indices = rg[active_classified_mask].sort_values(sort_col).index
+        active_sorted_indices = rg[active_classified_mask].sort_values("original_position").index
 
-        # Assign new promoted positions: 1, 2, 3, ...
-        new_positions = list(range(1, len(active_sorted_indices) + 1))
+        # Positions nobody holds any more; each one lifts every car behind it by one.
+        kept = rg.loc[active_sorted_indices, "original_position"].astype(int)
+        vacated = set(rg.loc[classified_mask, "original_position"].astype(int)) - set(kept)
+        new_positions = [p - sum(v < p for v in vacated) for p in kept]
         rg.loc[active_sorted_indices, "position"] = new_positions
         if "positionText" in rg.columns:
             rg.loc[active_sorted_indices, "positionText"] = [str(p) for p in new_positions]

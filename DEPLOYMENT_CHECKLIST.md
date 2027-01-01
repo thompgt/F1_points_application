@@ -176,7 +176,7 @@ After the service deploys to Cloud Run, verify the live endpoints:
    curl https://<CLOUD_RUN_SERVICE_URL>/api/reports
 
    # Get a v4 Signed URL for direct client download
-   curl https://<CLOUD_RUN_SERVICE_URL>/api/reports/F1_Season_2021_Modern.pdf/url
+   curl https://<CLOUD_RUN_SERVICE_URL>/api/reports/<filename from the list above>/url
    ```
 4. **FastMCP Server Endpoints**:
    ```bash

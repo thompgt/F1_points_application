@@ -527,7 +527,7 @@ that this app deliberately does not model. Everything below is implemented in
 |---|---|
 | **Only classified finishers score** | Points are awarded on `positionText`, which is numeric only for cars that were classified. `positionOrder` is Ergast's sort key and *every* entrant gets one — 338 rows in this dataset have `positionOrder ≤ 10` with a null `position` (1957 Monaco, P7 with an engine failure, among them) |
 | **Retirements, disqualifications, non-starters** | `R`, `D`, `E`, `W`, `F`, `N` in `positionText` all score zero. A disqualification does not promote the cars behind it; the published classification is scored as published |
-| **Shared drives** | In the 1950s a driver could hand his car to a team-mate and both were classified in the same position — the 1955 Argentine GP has three cars at P2 and three at P3. That position's points are split between them, as the FIA did |
+| **Shared drives** | In the 1950s a driver could hand his car to a team-mate and both were classified in the same position — the 1955 Argentine GP has three cars at P2 and three at P3. That position's points are split between them, as the FIA did. What-If keeps such a car together: removing one of its drivers leaves the car where it finished, and the others split its points |
 | **Fastest lap** | One point where the system defines it (2019–2024), only if the driver was classified in the top ten. Ergast records it as `rank == 1`, a column populated from 2004 onwards |
 | **Half points** | The six races stopped before 75% distance: 1975 Spain, 1975 Austria, 1984 Monaco, 1991 Australia, 2009 Malaysia, 2021 Belgium. There is no scheduled-lap-count column in the data, so this is an explicit list rather than a derived rule |
 | **Tie-breaks** | FIA countback: points, then count of wins, then seconds, then thirds, down to P10 |
@@ -937,7 +937,7 @@ When `BIGQUERY_DATASET` is set in the environment, `load_data()` queries BigQuer
 
 In cloud environments such as Cloud Run, container filesystems are ephemeral (in-memory tmpfs) and vanish when instances scale to zero. To ensure generated PDF season reports are permanently retained and fast to download, the application integrates directly with Google Cloud Storage:
 
-- **Automatic Upload & Caching**: When `POST /api/simulate-season` runs, pre-existing reports in GCS (`gs://<bucket>/season_reports/F1_Season_<year>_<system>.pdf`) are returned instantly without expensive LLM re-generation (bypassable with `"force_regenerate": true`). Newly generated PDFs are uploaded to GCS asynchronously.
+- **Automatic Upload & Caching**: When `POST /api/simulate-season` runs, pre-existing reports in GCS (`gs://<bucket>/season_reports/F1_Season_<year>_<system>_<key>.pdf`) are returned instantly without expensive LLM re-generation (bypassable with `"force_regenerate": true`). `<key>` hashes the full scoring rules and the season's data, so two custom systems never share a report and an in-progress season gets a new one after each import. A report whose AI summary failed is returned but never cached. Newly generated PDFs are uploaded to GCS asynchronously.
 - **Time-Limited Signed URLs**: `GET /api/reports/{filename}/url` issues v4 Signed URLs allowing direct, secure browser downloads from Google Cloud Storage without proxying megabytes through the web container.
 - **Report Inventory & FastMCP**: `GET /api/reports` and MCP tools `list_available_season_reports` / `get_season_report_url` allow users and AI assistants to discover and download stored reports.
 - **CLI Sync Utility**:

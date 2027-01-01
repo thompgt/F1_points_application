@@ -64,10 +64,15 @@ def get_storage_client() -> Optional[Any]:
     return _client_cache
 
 
-def get_report_blob_name(season_year: int, points_system_name: str) -> str:
-    """Generate a consistent blob name for a season simulation report."""
+def get_report_blob_name(season_year: int, points_system_name: str, cache_key: str) -> str:
+    """Generate a consistent blob name for a season simulation report.
+
+    The system's name alone does not identify a report (every unrecognised points
+    array is "Custom"), so ``cache_key`` carries what does: use
+    ``f1_data.report_blob_name``, which derives it from the rules and the data.
+    """
     safe_system = points_system_name.replace(" ", "_").replace("/", "_")
-    return f"season_reports/F1_Season_{season_year}_{safe_system}.pdf"
+    return f"season_reports/F1_Season_{season_year}_{safe_system}_{cache_key}.pdf"
 
 
 def report_exists(blob_name: str) -> bool:

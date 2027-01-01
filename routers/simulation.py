@@ -10,8 +10,9 @@ from charts import (
     create_cumulative_points_chart,
     create_points_distribution_chart,
 )
-from f1_data import build_enriched_results, calculate_standings
+from f1_data import build_enriched_results, calculate_standings, report_blob_name
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 
 from ai_rate_limit import ai_rate_limit
 import pandas as pd
@@ -82,7 +83,7 @@ async def simulate_season_endpoint(request: SimulateSeasonRequest):
             'constructors_chart': constructors_chart
         }
 
-        blob_name = gcs_storage.get_report_blob_name(request.season_year, points_system_name)
+        blob_name = report_blob_name(request.season_year, request.points_system)
         local_filename = os.path.basename(blob_name)
         cached_local_path = os.path.join("exports", local_filename)
 
@@ -103,17 +104,27 @@ async def simulate_season_endpoint(request: SimulateSeasonRequest):
                         filename=local_filename
                     )
 
-        pdf_path = simulate_season(
+        report = simulate_season(
             season_year=request.season_year,
             standings_data=standings_data,
             points_system_name=points_system_name,
             chart_json_strings=chart_json_strings,
             ollama_base_url=ollama_base_url,
             ollama_model=ollama_model,
+            output_filename=local_filename,
             output_dir="exports"
         )
+        pdf_path = report.path if report else None
 
         if pdf_path and os.path.exists(pdf_path):
+            if not report.cacheable:
+                # No AI summary: hand over what there is, but let the next request try again.
+                return FileResponse(
+                    pdf_path,
+                    media_type='application/pdf',
+                    filename=local_filename,
+                    background=BackgroundTask(os.unlink, pdf_path)
+                )
             if gcs_storage.is_gcs_enabled():
                 gcs_storage.upload_report(pdf_path, destination_blob_name=blob_name)
 

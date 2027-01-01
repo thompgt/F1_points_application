@@ -1,5 +1,7 @@
 """Loading the F1 datasets and building the points-adjusted results frame."""
 
+import dataclasses
+import hashlib
 import os
 import time
 from functools import lru_cache
@@ -7,6 +9,8 @@ from typing import Optional
 
 import pandas as pd
 
+import driver_stats
+import gcs_storage
 import metrics
 from config import data_path
 import scoring
@@ -260,3 +264,41 @@ def build_enriched_results(points_system=None, season=None):
     else:
         rules = tuple(points_system)
     return _build_enriched_results(rules, season).copy()
+
+
+# ---------------------------------------------------------------------------
+# Season reports
+# ---------------------------------------------------------------------------
+
+def _report_cache_key(points_system, season: int) -> str:
+    """What a cached season report depends on: the full scoring rules and the season's own data.
+
+    Hashing the season's rows rather than using the lake's data version means the
+    key also works without a lake, refreshes an in-progress season after every
+    import, and leaves the reports of finished seasons valid.
+    """
+    if points_system is None:
+        rules = DEFAULT_RULES
+    elif isinstance(points_system, scoring.ScoringRules):
+        rules = points_system
+    else:
+        rules = scoring.ScoringRules(points=tuple(points_system))
+    # [10, 6] and [10.0, 6, 0] score identically, so they share a report.
+    points = [float(p) for p in rules.points]
+    while points and not points[-1]:
+        points.pop()
+    rules = dataclasses.replace(rules, points=tuple(points))
+
+    results, races, _, _, _, standings = load_data()
+    races = races[races["year"] == season]
+    digest = driver_stats.season_digests(
+        results[results["raceId"].isin(races["raceId"])], races,
+        standings[standings["raceId"].isin(races["raceId"])],
+    ).get(season)
+    return hashlib.sha1(f"{rules!r}|{digest}".encode()).hexdigest()[:12]
+
+
+def report_blob_name(season: int, points_system=None) -> str:
+    """Where the report for ``season`` under ``points_system`` is cached (see gcs_storage)."""
+    return gcs_storage.get_report_blob_name(
+        season, scoring.points_system_label(points_system), _report_cache_key(points_system, season))

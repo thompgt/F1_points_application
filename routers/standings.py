@@ -169,6 +169,12 @@ async def calculate_standings_api(request: StandingsRequest):
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
+def _names_at(rows: pd.DataFrame, place: int) -> dict:
+    """raceId -> who finished in ``place``; drivers who shared the car are joined with ' / '."""
+    at = rows[rows['position'] == place]
+    return at.groupby('raceId')['full_driver_name'].agg(' / '.join).to_dict()
+
+
 def _compute_what_if(season_year: int, excluded_driver_ids: list, rules, points_system_name: str):
     """Synchronous CPU-bound computation for the what-if scenario.
 
@@ -305,10 +311,11 @@ def _compute_what_if(season_year: int, excluded_driver_ids: list, rules, points_
 
     # 6. Race-by-Race Promoted Results and Summaries (vectorized)
     # Merge original race-level points delta into what_if_enriched
-    orig_pts_map = orig_enriched[['raceId', 'driverId', 'adjusted_points']].rename(
+    # (by result, not by driver: in the 1950s one driver could be classified in two cars)
+    orig_pts_map = orig_enriched[['resultId', 'adjusted_points']].rename(
         columns={'adjusted_points': 'orig_race_points'}
     )
-    what_if_enriched = what_if_enriched.merge(orig_pts_map, on=['raceId', 'driverId'], how='left')
+    what_if_enriched = what_if_enriched.merge(orig_pts_map, on='resultId', how='left')
     what_if_enriched['orig_race_points'] = what_if_enriched['orig_race_points'].fillna(0.0)
     what_if_enriched['race_points_delta'] = (
         what_if_enriched['adjusted_points'] - what_if_enriched['orig_race_points']
@@ -331,15 +338,10 @@ def _compute_what_if(season_year: int, excluded_driver_ids: list, rules, points_
 
     # Vectorized lookups for what-if P1, P2, P3
     wi_active_pos = what_if_enriched[what_if_enriched['position'].notna() & (~what_if_enriched['is_excluded'])]
-    wi_p1_map = wi_active_pos[wi_active_pos['position'] == 1].set_index('raceId')['full_driver_name'].to_dict()
-    wi_p2_map = wi_active_pos[wi_active_pos['position'] == 2].set_index('raceId')['full_driver_name'].to_dict()
-    wi_p3_map = wi_active_pos[wi_active_pos['position'] == 3].set_index('raceId')['full_driver_name'].to_dict()
+    wi_p1_map, wi_p2_map, wi_p3_map = (_names_at(wi_active_pos, place) for place in (1, 2, 3))
 
     # Vectorized lookups for original P1, P2, P3
-    orig_active_pos = orig_enriched[orig_enriched['positionOrder'].notna()]
-    orig_p1_map = orig_active_pos[orig_active_pos['positionOrder'] == 1].set_index('raceId')['full_driver_name'].to_dict()
-    orig_p2_map = orig_active_pos[orig_active_pos['positionOrder'] == 2].set_index('raceId')['full_driver_name'].to_dict()
-    orig_p3_map = orig_active_pos[orig_active_pos['positionOrder'] == 3].set_index('raceId')['full_driver_name'].to_dict()
+    orig_p1_map, orig_p2_map, orig_p3_map = (_names_at(orig_enriched, place) for place in (1, 2, 3))
 
     # Pole Sitter lookups (grid > 0 sorted by grid position)
     if 'grid' in orig_enriched.columns:

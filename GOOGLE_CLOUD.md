@@ -110,7 +110,7 @@ In cloud serverless environments such as Cloud Run, container filesystems are **
 1. **Permanent PDF Report Retention**:
    When a season simulation runs (`POST /api/simulate-season`), the generated analytical PDF report is uploaded directly to `gs://<GCS_BUCKET_NAME>/season_reports/`.
 2. **Report Deduplication & Caching**:
-   Before generating a computationally heavy report with LLM summaries and charts, `get_season_report_bytes()` checks GCS. If the report for that season and scoring system already exists, it is served immediately from GCS cache.
+   Before generating a computationally heavy report with LLM summaries and charts, `get_season_report_bytes()` checks GCS. If a report for that season, those exact scoring rules and the same season data already exists, it is served immediately from GCS cache.
 3. **Secure v4 Signed URLs**:
    Rather than streaming large PDF binaries through the web application container (consuming container memory and bandwidth), `GET /api/reports/{filename}/url` generates a time-limited **v4 Signed URL** (default 60-minute expiration). The user's browser downloads the PDF directly from Google Cloud Storage's global edge network.
 4. **Raw Dataset Backups**:

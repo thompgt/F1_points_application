@@ -133,6 +133,54 @@ def test_fastest_lap_on_excluded_driver_is_forfeited():
     assert pts[2] == 25.0  # Gets P1 base points, no FL point
 
 
+# The 1955 Argentine GP's shape: one winner, three drivers sharing P2, two sharing P3.
+SHARED = [
+    (1, 1, "1", 1, 0),
+    (1, 2, "2", 2, 0), (1, 3, "2", 2, 0), (1, 4, "2", 2, 0),
+    (1, 5, "3", 3, 0), (1, 6, "3", 3, 0),
+    (1, 7, "4", 4, 0),
+    (1, 8, "R", 5, 0),
+]
+
+
+def positions_and_points(excluded, rows=SHARED):
+    scored = adjust_points(promote_positions(make_race(rows), excluded), [9, 6, 4, 3])
+    scored = scored[~scored["is_excluded"]]
+    return (dict(zip(scored["driverId"], scored["position"])), dict(zip(scored["driverId"], scored["adjusted_points"])))
+
+
+def test_excluding_a_retired_driver_leaves_shared_drives_alone():
+    positions, points = positions_and_points([8])
+    assert positions == {1: 1, 2: 2, 3: 2, 4: 2, 5: 3, 6: 3, 7: 4}
+    assert points == {1: 9, 2: 2, 3: 2, 4: 2, 5: 2, 6: 2, 7: 3}
+
+
+def test_shared_drives_move_up_together():
+    positions, points = positions_and_points([1])
+    assert {d: positions[d] for d in (2, 3, 4, 5, 6, 7)} == {2: 1, 3: 1, 4: 1, 5: 2, 6: 2, 7: 3}
+    assert points[2] == 3 and points[5] == 3 and points[7] == 4
+
+
+def test_excluding_one_driver_of_a_shared_car_does_not_remove_the_car():
+    """The car still finished second: nobody moves up, the other two split its points."""
+    positions, points = positions_and_points([2])
+    assert {d: positions[d] for d in (1, 3, 4, 5, 6, 7)} == {1: 1, 3: 2, 4: 2, 5: 3, 6: 3, 7: 4}
+    assert points[3] == points[4] == 3
+    assert points[5] == points[6] == 2
+
+
+def test_excluding_everyone_in_a_shared_car_vacates_one_position():
+    positions, _ = positions_and_points([2, 3, 4])
+    assert {d: positions[d] for d in (1, 5, 6, 7)} == {1: 1, 5: 2, 6: 2, 7: 3}
+
+
+def test_a_gap_in_the_published_classification_is_not_closed():
+    """1983 Brazilian GP: second place was disqualified and nobody was promoted."""
+    gap = [(1, 1, "1", 1, 0), (1, 2, "3", 2, 0), (1, 3, "4", 3, 0), (1, 4, "R", 4, 0)]
+    positions, _ = positions_and_points([4], gap)
+    assert {d: positions[d] for d in (1, 2, 3)} == {1: 1, 2: 3, 3: 4}
+
+
 from fastapi.testclient import TestClient
 from main import app
 
@@ -344,3 +392,17 @@ def test_create_what_if_battle_chart_empty_or_no_round():
     assert parsed["data"][0]["y"] == [25.0, 43.0]
 
 
+
+
+@pytest.mark.needs_data
+def test_api_what_if_shared_drives_keep_their_race_unchanged():
+    """Excluding one of the three drivers who shared fourth must not split the other shared cars."""
+    resp = client.post("/api/what-if-standings", json={"season_year": 1955, "excluded_driver_ids": [475]})
+    assert resp.status_code == 200
+    data = resp.json()
+    argentina = next(r for r in data["races_summary"] if r["name"] == "Argentine Grand Prix")
+    assert not (argentina["winner_changed"] or argentina["p2_changed"] or argentina["p3_changed"])
+    assert argentina["what_if_p2"].count(" / ") == 2
+    rows = [r for r in data["race_results"][str(argentina["raceId"])] if not r["is_excluded"]]
+    assert all(r["position_delta"] == 0 for r in rows)
+    assert len([r for r in rows if r["position"] == 2]) == 3   # one row per result, no duplicates
