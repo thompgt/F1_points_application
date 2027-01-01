@@ -161,6 +161,10 @@ async function loadPrediction() {
         <tbody>${rows}</tbody></table></div>`;
     const m = data.model;
     const notes = [];
+    if (data.in_sample) {
+        notes.push('This model was trained on this race too, so "Beat it by" is flattering to the model; '
+            + 'retrain it (python -m ml.position_model) for predictions made without seeing the result.');
+    }
     if (m) {
         notes.push(`On unseen ${m.holdout_years.join('–')} races the model is off by ${m.mae_positions.toFixed(2)} places on average `
             + `(predicting "finish where you started" is off by ${m.grid_baseline_mae_positions.toFixed(2)}).`);

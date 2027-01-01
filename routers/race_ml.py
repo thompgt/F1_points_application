@@ -58,7 +58,7 @@ def race_prediction(race_id: int, data: Tuple[pd.DataFrame, ...] = Depends(get_f
         logger.exception("Position prediction failed", extra={"raceId": race_id})
         return _unavailable("The finishing-order prediction failed for this race.")
     if result is None:
-        return _unavailable("No prediction for this race (train with python -m ml.position_model; 1990 onwards).")
+        return _unavailable("No prediction for this race (train with python -m ml.position_model; 1991 onwards).")
     # Calibrated win / podium / points chances, when that model is trained. A
     # failure there must not take the finishing-order prediction down with it.
     probabilities, outcome_metrics = {}, None

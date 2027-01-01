@@ -722,7 +722,10 @@ python -m ml.race_rag          # race-notes index -> data/rag/index.joblib (afte
   the circuit, retirement rate. On the two held-out seasons it is off by 3.37
   places against 3.44 for "finish where you started"; without the qualifying
   features it was 3.41. The grid already says most of it. Shown as "Expected vs
-  actual".
+  actual": a past race gets the prediction of a model fitted only on earlier
+  seasons (stored with the model when it is trained, so 1990, the first season,
+  has none), a race newer than the training data gets the full model's. A model
+  saved before this still loads, and the page says it had seen the race.
 - **Win, podium and points odds** (`ml/outcome_model.py`). One classifier per
   outcome on the same features (points = a top-ten finish, as scored today).
   Each race's scores are rescaled to its number of places (one winner, three

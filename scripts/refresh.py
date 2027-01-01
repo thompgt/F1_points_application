@@ -146,7 +146,7 @@ def refresh_tyre_model(force: bool) -> str:
 
 def refresh_position_model(force: bool) -> str:
     from ml import position_model
-    fp = registry.fingerprint(_inputs(POSITION_INPUTS))
+    fp = f"{registry.fingerprint(_inputs(POSITION_INPUTS))}-{position_model.TRAINING_VERSION}"
     if not force and registry.is_current("position", fp):
         return "unchanged data, skipped"
     model, metrics = position_model.train()
